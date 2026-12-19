@@ -45,7 +45,7 @@ test-fe:
 
 # Mutation testing over the pure-logic packages (property/unit tested). Requires
 # gremlins on PATH: `go install github.com/go-gremlins/gremlins/cmd/gremlins@latest`.
-# Config lives in backend/.gremlins.yaml. PKGS overrides the scanned packages.
+# Config lives in backend/.gremlins.yaml. MUTATION_PKGS overrides the scanned packages.
 MUTATION_PKGS ?= ./internal/core/kubernetes/... ./internal/core/metrics/... ./internal/infrastructure/prometheus/...
 mutation-be:
 	@echo "Running backend mutation testing..."
@@ -66,7 +66,8 @@ deps-fe:
 
 build-fe:
 	@echo "Building frontend..."
-	cd $(FRONTEND_DIR) && VITE_VERSION="$(VER)" yarn build
+	# Blank URLs override a developer's web/.env, so the UI talks to the server it came from.
+	cd $(FRONTEND_DIR) && VITE_URL= VITE_WS= VITE_VERSION="$(VER)" yarn build
 	rm -rf $(BACKEND_DIR)/internal/api/http/frontend
 	mkdir -p $(BACKEND_DIR)/internal/api/http/frontend
 	cp -r $(FRONTEND_DIR)/dist/* $(BACKEND_DIR)/internal/api/http/frontend/

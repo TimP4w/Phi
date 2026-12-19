@@ -141,24 +141,6 @@
           license = lib.licenses.asl20;
         };
       };
-
-      # Equivalent of docker/Dockerfile (non-root user, port 8080, /phi/phi).
-      image = pkgs.dockerTools.buildLayeredImage {
-        name = "ghcr.io/timp4w/phi";
-        tag = "latest";
-        contents = [ pkgs.cacert ];
-        fakeRootCommands = ''
-          mkdir -p ./phi ./tmp
-          chmod 1777 ./tmp
-          cp ${lib.getExe phi} ./phi/phi
-        '';
-        config = {
-          Cmd = [ "/phi/phi" ];
-          WorkingDir = "/phi";
-          User = "65532:65532";
-          ExposedPorts."8080/tcp" = { };
-        };
-      };
     in
     {
       packages.${system} = {
@@ -166,13 +148,12 @@
           web
           web-typecheck
           phi
-          image
           ;
         default = phi;
       };
 
       checks.${system} = {
-        inherit web phi image; # phi's checkPhase runs `go test -tags localdev ./...`
+        inherit web phi; # phi's checkPhase runs `go test -tags localdev ./...`
       };
 
       devShells.${system}.default = pkgs.mkShell {
@@ -197,7 +178,6 @@
   mocks    make backend-mocks
   build    make build                       binary with embedded UI
            nix build                        same, via Nix
-           nix build .#image                container image
            nix build .#web-typecheck        tsc -b
   docs     make swagger
   check    nix flake check

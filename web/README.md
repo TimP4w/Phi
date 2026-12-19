@@ -38,6 +38,8 @@ VITE_URL=http://localhost:8080
 VITE_WS=ws://localhost:8080/ws
 ```
 
+The backend must allow this origin; see [Run locally](../backend/README.md#4-run-locally).
+
 ### 5. Run the development server
 
 ```sh

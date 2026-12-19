@@ -77,6 +77,7 @@ rules:
       - snapshot.storage.k8s.io
       - source.toolkit.fluxcd.io
       - storage.k8s.io
+      - traefik.containo.us
       - traefik.io
     resources:
       - "*"
@@ -164,7 +165,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: phi
-          image: ghcr.io/timp4w/phi:v0.5.2
+          image: ghcr.io/timp4w/phi:v0.6.0
           ports:
             - containerPort: 8080
               name: http

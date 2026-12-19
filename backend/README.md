@@ -24,19 +24,40 @@ nix develop
 
 This provides Go, Make, Yarn, and go-mockery.
 
-### 4. Prepare Backend
+### 3. Prepare Backend
 
 ```sh
 make prepare-be
 ```
 
-### 3. Build
+### 4. Run locally
+
+```sh
+PHI_DEV=true PHI_ALLOWED_ORIGIN=http://localhost:5173 make run-be
+```
+
+`PHI_ALLOWED_ORIGIN` is required when the UI comes from the Vite dev server; without it the
+WebSocket is refused and the dashboard stays empty. Pass flags with `ARGS="-port 9000"`.
+
+| Setting | Meaning |
+|---------|---------|
+| `-port` | Server port (default 8080) |
+| `-log-json` | Log as JSON |
+| `PHI_DEV` | `true` uses a kubeconfig instead of the in-cluster account |
+| `PHI_KUBE_CONFIG_PATH` | Kubeconfig for dev mode (default: `$KUBECONFIG` or `~/.kube/config`) |
+| `PHI_ALLOWED_ORIGIN` | Extra browser origin for REST and WebSocket (default same-origin) |
+| `PHI_LOG_LEVEL` | `debug`, `info`, `warn`, `error` or `fatal` (default `info`) |
+| `PHI_KUBE_QPS`, `PHI_KUBE_BURST` | Kubernetes client limits (default 1000) |
+| `PHI_PROMETHEUS_URL` | Prometheus base URL (default: discovered in the cluster) |
+| `PHI_PROMETHEUS_ENABLED` | `false` turns the Prometheus integration off |
+
+### 5. Build
 
 ```sh
 make build-be
 ```
 
-### 4. Test
+### 6. Test
 
 ```sh
 make test-be

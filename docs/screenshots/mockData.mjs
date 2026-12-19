@@ -239,7 +239,7 @@ function buildKs(name, status = "success") {
       sourceRef: { kind: "GitRepository", name: "flux-system" },
       lastAppliedRevision: "main@sha1:9f2c1a4",
       lastAttemptedRevision: "main@sha1:9f2c1a4",
-      dependsOn: name === "apps" ? ["infrastructure"] : [],
+      dependsOn: name === "apps" ? [{ name: "infrastructure", namespace: "flux-system" }] : [],
     },
     fluxMetadata: { isReconciling: false, isSuspended: false, lastSyncAt: ago(4) },
   });

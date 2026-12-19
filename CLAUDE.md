@@ -140,7 +140,7 @@ infrastructure/           → client-go wrapper, WebSocket server, Prometheus cl
 - `KubeStore` — in-memory cache of all cluster resources; parent/child refs are indexed here, and
   informers can deliver children before parents (order-independence matters when mutating refs).
 - `RealtimeService` (impl `WebSocketManagerImpl` in `infrastructure/websockets`) — broadcasts
-  real-time resource/metrics change events to connected clients.
+  resource changes and events to all clients; metrics and logs go only to the client that subscribed.
 
 Ownership/dependency tree assembly is **not** a backend service — it happens in the frontend MobX
 store and in the MCP `get_tree` tool.

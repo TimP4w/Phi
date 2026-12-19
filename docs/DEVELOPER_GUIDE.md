@@ -27,8 +27,8 @@ same use cases the UI uses.
    │            ▼                                                           │
    │   KubeStore (in-memory cache of every cluster Resource)                │
    │            │                                                           │
-   │   WatchResourcesUseCase / WatchEventsUseCase / WatchMetricsUseCase     │
-   │            │ Broadcast(Message)                                        │
+   │   WatchResources / WatchEvents: Broadcast (all clients)                 │
+   │   WatchMetrics / WatchLogs: SendMessage (subscribed client)            │
    │            ▼                                                           │
    │   RealtimeService ──► WebSocket broadcaster                            │
    └───────┬───────────────────────────────────────────┬──────────────────┘
@@ -73,17 +73,17 @@ The dependency rule points inward: `infrastructure` and `api` depend on `core`; 
 depends on nothing outward. Interfaces live in `core` (e.g.
 [kubeService.go](../backend/internal/core/kubernetes/kubeService.go),
 [fluxService.go](../backend/internal/core/kubernetes/fluxService.go),
-[realtimeService.go](../backend/internal/core/realtime/realtimeService.go)); their
-implementations live in `infrastructure`.
+[realtimeService.go](../backend/internal/core/realtime/realtimeService.go)); implementations that
+touch external systems (`KubeService`, `RealtimeService`, `MetricsService`) live in
+`infrastructure`, while `FluxServiceImpl` and `KubeStoreImpl` are pure domain code in
+`core/kubernetes`.
 
 ### 2.2 Composition root — `main.go`
 
 Everything is wired with **uber/fx** in [main.go](../backend/cmd/phi/main.go). The flow:
 
-- `fx.Provide(...)` registers every service and use case constructor
- . The `UseCases` struct
-  is an `fx.In` bundle that pulls
-  all use cases into one place.
+- `fx.Provide(...)` registers every service and use case constructor.
+  The `UseCases` struct is an `fx.In` bundle that pulls all use cases into one place.
 - `registerApp` is the single
   `fx.Invoke`. It does three things:
   1. `initBackgroundTasks` — fires
@@ -95,7 +95,9 @@ Everything is wired with **uber/fx** in [main.go](../backend/cmd/phi/main.go). T
      ([main.go](../backend/cmd/phi/main.go); cross-origin requests are refused unless
      `PHI_ALLOWED_ORIGIN` is set).
   3. `registerServerLifecycle` — binds
-     `http.Server` start/stop to the fx lifecycle (15s read/write, 60s idle timeouts).
+     `http.Server` start/stop to the fx lifecycle (10s header, 15s read, 30s write and
+     60s idle timeouts; REST handlers get 15s via `apiTimeout`, and `/mcp` is exempt from the
+     write timeout because it streams).
 
 **Routes** (registered in `registerAPIRoutes`, [main.go](../backend/cmd/phi/main.go)):
 
@@ -199,8 +201,8 @@ overwrite a newer patch.
 **This replaces an initial HTTP fetch** — a fresh browser tab gets the entire cluster
 state as its first WebSocket frame, then lives on patches.
 
-Other realtime producers follow the same Broadcast pattern:
-- `WatchEventsUseCase` → `EVENT` messages (Kubernetes events).
+`WatchEventsUseCase` broadcasts `EVENT` messages the same way. The other producers answer a
+subscription, so they use `SendMessage` to reach only the client that asked:
 - `WatchMetricsUseCase` ([watchMetricsUseCase.go](../backend/internal/core/metrics/usecases/watchMetricsUseCase.go))
   → periodic `METRICS_CURRENT` / `METRICS_STORAGE` / `METRICS_RESOURCE` /
   `METRICS_NODES` / `METRICS_STATUS` snapshots, sourced from Prometheus.
@@ -315,7 +317,8 @@ This is the frontend's core value-add. Data → tree → layout → graph:
    and [ResourceTree.tsx](../web/src/ui/components/resource-tree/ResourceTree.tsx) draw it.
 
 Because everything downstream of the store is `computed`/`observer`, a single
-`RESOURCE_PATCH` ripples through assembly → layout → re-render automatically.
+`RESOURCE_PATCH` ripples through assembly → re-render automatically. Layout only runs again
+when the subtree's shape changes; a status-only patch swaps the data of existing nodes.
 
 ### 3.5 Other domains
 
@@ -357,8 +360,8 @@ A HelmRelease starts failing in the cluster. Here's the full path:
 4. Browser WS listener → `HandleWsMessageUseCase.execute`
    ([handleWsMessage.usecase.ts](../web/src/core/realtime/usecases/handleWsMessage.usecase.ts))
    → `fluxTreeStore.upsertResource`.
-5. MobX invalidates the `tree` computed → `buildTree` re-runs → `LayoutTree` recomputes
-   → React Flow re-renders the node, now showing a failed condition.
+5. MobX invalidates the `tree` computed → `buildTree` re-runs → `ConnectedGraph` swaps
+   the resource on the existing node (no new layout) → React Flow re-renders it, now showing a failed condition.
 6. The user clicks **Reconcile** → `ReconcileUseCase` → `resource.service` → `PATCH
    /api/resource/{id}/reconcile` → `ReconcileUseCase` (backend) → `FluxService`
    annotates the object → the resulting cluster change flows back through steps 1–5.
