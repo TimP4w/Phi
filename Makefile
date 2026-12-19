@@ -4,7 +4,6 @@ GOCMD=go
 GOBUILD=$(GOCMD) build
 GOCLEAN=$(GOCMD) clean
 GOTEST=$(GOCMD) test
-GOGET=$(GOCMD) get
 
 BACKEND_DIR=backend
 FRONTEND_DIR=web
@@ -59,16 +58,15 @@ test-be-coverage:
 
 deps-be:
 	@echo "Installing backend dependencies..."
-	cd $(BACKEND_DIR) && $(GOGET) ./...
+	cd $(BACKEND_DIR) && $(GOCMD) mod download
 
 deps-fe:
 	@echo "Installing frontend dependencies..."
-	cd $(FRONTEND_DIR) && yarn
+	cd $(FRONTEND_DIR) && yarn install --frozen-lockfile
 
 build-fe:
 	@echo "Building frontend..."
-	cd $(FRONTEND_DIR) && echo "VITE_VERSION=$(VER)" > .env
-	cd $(FRONTEND_DIR) && yarn build
+	cd $(FRONTEND_DIR) && VITE_VERSION="$(VER)" yarn build
 	rm -rf $(BACKEND_DIR)/internal/api/http/frontend
 	mkdir -p $(BACKEND_DIR)/internal/api/http/frontend
 	cp -r $(FRONTEND_DIR)/dist/* $(BACKEND_DIR)/internal/api/http/frontend/
@@ -83,7 +81,7 @@ clean: clean-be clean-fe
 
 swagger:
 	@echo "Generating Swagger docs..."
-	cd $(BACKEND_DIR) && swag init -g cmd/phi/main.go -o docs
+	cd $(BACKEND_DIR) && $(GOCMD) run github.com/swaggo/swag/cmd/swag@$$($(GOCMD) list -m -f '{{.Version}}' github.com/swaggo/swag) init -g cmd/phi/main.go -o docs
 
 build: deps-be deps-fe build-fe build-be
 

@@ -68,7 +68,7 @@
         src = webSrc;
         yarnOfflineCache = pkgs.fetchYarnDeps {
           yarnLock = "${finalAttrs.src}/yarn.lock";
-          hash = "sha256-KNI2MzScJ/89Kbn25202wWbWDCLB4FIXKps0ismVe/c=";
+          hash = "sha256-ntEc6xTsV68kiJCSehoVyztb/GRvSedw13Pg6D+bHZ0=";
         };
         nativeBuildInputs = [
           pkgs.yarnConfigHook
@@ -144,7 +144,7 @@
 
       # Equivalent of docker/Dockerfile (non-root user, port 8080, /phi/phi).
       image = pkgs.dockerTools.buildLayeredImage {
-        name = "timp4w/phi";
+        name = "ghcr.io/timp4w/phi";
         tag = "latest";
         contents = [ pkgs.cacert ];
         fakeRootCommands = ''
@@ -182,6 +182,9 @@
           pkgs.gnumake
           pkgs.go-mockery
           gremlins
+          # docs/screenshots/run.sh
+          pkgs.chromium
+          pkgs.nodejs
         ];
         shellHook = ''
           echo "Phi development environment is ready!"

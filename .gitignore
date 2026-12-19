@@ -1,6 +1,14 @@
 dist
 .direnv
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+kubeconfig*
+*.kubeconfig
 .claude
 backend/internal/api/http/frontend
 superpowers

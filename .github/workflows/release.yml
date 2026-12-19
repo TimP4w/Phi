@@ -5,8 +5,47 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
-  release:
+  # Runs project and dependency code, so it gets no write access.
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "yarn"
+          cache-dependency-path: web/yarn.lock
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26"
+
+      - name: Build all
+        run: make build VER="$GITHUB_REF_NAME"
+
+      - name: Test all
+        run: make test
+
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phi
+          path: dist/phi
+          if-no-files-found: error
+
+  publish:
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -14,50 +53,31 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Download binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          node-version: "22"
-          cache: "yarn"
-          cache-dependency-path: web/yarn.lock
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-
-      - name: Extract version from tag
-        id: versioning
-        run: |
-          version="${GITHUB_REF_NAME}"
-          echo "version=$version" >> $GITHUB_ENV
-          echo "Version: $version"
-
-      - name: Build all
-        run: |
-          make build VER=${{ env.version }}
-
-      - name: Test all
-        run: |
-          make test
+          name: phi
+          path: dist
 
       - name: Log in to GitHub Container Registry
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $GITHUB_ACTOR --password-stdin
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and Push Docker Image
         run: |
-          docker build -t ghcr.io/timp4w/phi:${{ env.version }} -f docker/Dockerfile .
-          docker push ghcr.io/timp4w/phi:${{ env.version }}
+          docker build -t "ghcr.io/timp4w/phi:$GITHUB_REF_NAME" -f docker/Dockerfile .
+          docker push "ghcr.io/timp4w/phi:$GITHUB_REF_NAME"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ env.version }}
-          name: "Release ${{ env.version }}"
+          tag_name: ${{ github.ref_name }}
+          name: "Release ${{ github.ref_name }}"
           draft: false
           prerelease: false
           token: ${{ secrets.GITHUB_TOKEN }}
