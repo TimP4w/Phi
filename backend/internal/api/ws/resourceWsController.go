@@ -2,6 +2,7 @@ package controllers
 
 import (
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
+	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/realtime"
 	shared "github.com/timp4w/phi/internal/core/shared"
 )
@@ -29,11 +30,13 @@ func NewResourceWSController(
 func (rc *ResourceWSController) HandleWatchLogs(message realtime.Message) {
 	resourceID, ok := message.Message.(string)
 	if !ok || resourceID == "" {
+		logging.Logger().
+			WithField("client_id", message.ClientId).
+			Warn("Ignoring watch-logs message with invalid payload")
 		return
 	}
-	input := kubernetesusecases.WatchLogsUseCaseInput{
+	rc.watchLogsUseCase.Execute(kubernetesusecases.WatchLogsUseCaseInput{
 		ClientID:   message.ClientId,
 		ResourceID: resourceID,
-	}
-	rc.watchLogsUseCase.Execute(input)
+	})
 }
