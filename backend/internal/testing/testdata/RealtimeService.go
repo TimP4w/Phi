@@ -17,10 +17,19 @@ func NewRealtimeService(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *RealtimeService {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &RealtimeService{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -62,7 +71,7 @@ type RealtimeService_AddConnectionListener_Call struct {
 
 // AddConnectionListener is a helper method to define mock.On call
 //   - listener realtime.Listener
-func (_e *RealtimeService_Expecter) AddConnectionListener(listener interface{}) *RealtimeService_AddConnectionListener_Call {
+func (_e *RealtimeService_Expecter) AddConnectionListener(listener any) *RealtimeService_AddConnectionListener_Call {
 	return &RealtimeService_AddConnectionListener_Call{Call: _e.mock.On("AddConnectionListener", listener)}
 }
 
@@ -113,7 +122,7 @@ type RealtimeService_Broadcast_Call struct {
 
 // Broadcast is a helper method to define mock.On call
 //   - message realtime.Message
-func (_e *RealtimeService_Expecter) Broadcast(message interface{}) *RealtimeService_Broadcast_Call {
+func (_e *RealtimeService_Expecter) Broadcast(message any) *RealtimeService_Broadcast_Call {
 	return &RealtimeService_Broadcast_Call{Call: _e.mock.On("Broadcast", message)}
 }
 
@@ -153,7 +162,7 @@ type RealtimeService_RegisterListener_Call struct {
 
 // RegisterListener is a helper method to define mock.On call
 //   - listener realtime.MessageListener
-func (_e *RealtimeService_Expecter) RegisterListener(listener interface{}) *RealtimeService_RegisterListener_Call {
+func (_e *RealtimeService_Expecter) RegisterListener(listener any) *RealtimeService_RegisterListener_Call {
 	return &RealtimeService_RegisterListener_Call{Call: _e.mock.On("RegisterListener", listener)}
 }
 
@@ -193,7 +202,7 @@ type RealtimeService_RemoveClientById_Call struct {
 
 // RemoveClientById is a helper method to define mock.On call
 //   - clientId string
-func (_e *RealtimeService_Expecter) RemoveClientById(clientId interface{}) *RealtimeService_RemoveClientById_Call {
+func (_e *RealtimeService_Expecter) RemoveClientById(clientId any) *RealtimeService_RemoveClientById_Call {
 	return &RealtimeService_RemoveClientById_Call{Call: _e.mock.On("RemoveClientById", clientId)}
 }
 
@@ -233,7 +242,7 @@ type RealtimeService_RemoveConnectionListener_Call struct {
 
 // RemoveConnectionListener is a helper method to define mock.On call
 //   - ID string
-func (_e *RealtimeService_Expecter) RemoveConnectionListener(ID interface{}) *RealtimeService_RemoveConnectionListener_Call {
+func (_e *RealtimeService_Expecter) RemoveConnectionListener(ID any) *RealtimeService_RemoveConnectionListener_Call {
 	return &RealtimeService_RemoveConnectionListener_Call{Call: _e.mock.On("RemoveConnectionListener", ID)}
 }
 
@@ -285,7 +294,7 @@ type RealtimeService_SendMessage_Call struct {
 // SendMessage is a helper method to define mock.On call
 //   - message realtime.Message
 //   - clientId string
-func (_e *RealtimeService_Expecter) SendMessage(message interface{}, clientId interface{}) *RealtimeService_SendMessage_Call {
+func (_e *RealtimeService_Expecter) SendMessage(message any, clientId any) *RealtimeService_SendMessage_Call {
 	return &RealtimeService_SendMessage_Call{Call: _e.mock.On("SendMessage", message, clientId)}
 }
 
@@ -351,7 +360,7 @@ type RealtimeService_Upgrade_Call struct {
 // Upgrade is a helper method to define mock.On call
 //   - w http.ResponseWriter
 //   - r *http.Request
-func (_e *RealtimeService_Expecter) Upgrade(w interface{}, r interface{}) *RealtimeService_Upgrade_Call {
+func (_e *RealtimeService_Expecter) Upgrade(w any, r any) *RealtimeService_Upgrade_Call {
 	return &RealtimeService_Upgrade_Call{Call: _e.mock.On("Upgrade", w, r)}
 }
 

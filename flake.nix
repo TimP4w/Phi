@@ -68,7 +68,7 @@
         src = webSrc;
         yarnOfflineCache = pkgs.fetchYarnDeps {
           yarnLock = "${finalAttrs.src}/yarn.lock";
-          hash = "sha256-ntEc6xTsV68kiJCSehoVyztb/GRvSedw13Pg6D+bHZ0=";
+          hash = "sha256-F3qu8CsQPoqKJwaA3423958l5CEfV4KNqRvBD8f0iDU=";
         };
         nativeBuildInputs = [
           pkgs.yarnConfigHook
@@ -118,7 +118,7 @@
         pname = "phi";
         inherit version;
         src = backendSrc;
-        vendorHash = "sha256-5rbEfBSKNsJRV+WISpK4ACtwXvQvav/hkMDBr3Fzq1w=";
+        vendorHash = "sha256-U1W6rI1tNj42gQ8RPUrO3K4JnIiHic9R+Ngd0af2sls=";
         subPackages = [ "cmd/phi" ];
         env.CGO_ENABLED = 0;
         ldflags = [

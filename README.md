@@ -64,7 +64,7 @@ There is no authentication: anyone who can reach the port can use every tool.
 
 Prerequisites:
 
-- go (1.26+)
+- go (1.27+)
 - node (22.13+)
 - yarn (1.22.22)
 - mockery (v3)

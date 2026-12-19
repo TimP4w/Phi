@@ -39,7 +39,6 @@ root.render(
   <React.StrictMode>
     <Provider container={container}>
       <BrowserRouter
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Phi />
       </BrowserRouter>

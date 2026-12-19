@@ -66,7 +66,6 @@ export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
     <Provider container={container}>
       <MemoryRouter
         initialEntries={[route]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <ReactFlowProvider>{children}</ReactFlowProvider>
       </MemoryRouter>

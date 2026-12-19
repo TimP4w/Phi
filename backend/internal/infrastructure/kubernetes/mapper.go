@@ -688,7 +688,7 @@ func mapHelmReleaseData(el *kube.Resource, obj unstructured.Unstructured) {
 	el.Status = mapFluxResourceStatusForCondition(helmRelease.Status.Conditions, false)
 	mapFluxMetadata(el, helmRelease.GetAnnotations(), helmRelease.Status.LastHandledReconcileAt, helmRelease.Spec.Suspend, helmRelease.Status.Conditions)
 
-	el.HelmReleaseMetadata = &kube.HelmReleaseMetadata{ChartName: helmRelease.GetHelmChartName()}
+	el.HelmReleaseMetadata = &kube.HelmReleaseMetadata{ChartName: helmRelease.Namespace + "-" + helmRelease.Name}
 	if chart := helmRelease.Spec.Chart; chart != nil {
 		ref := chart.Spec.SourceRef
 		el.HelmReleaseMetadata.SourceRef = kube.SourceRef{Kind: ref.Kind, Name: ref.Name, Namespace: ref.Namespace}

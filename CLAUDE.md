@@ -183,7 +183,7 @@ Frontend domains mirror the backend: `fluxTree`, `resource`, `metrics`, `network
   `backend/.mockery.yaml`, which lists the mocked interfaces and pins output to package `mocks`.
 - Regenerate with `make backend-mocks` from inside `nix develop`. The target runs `CGO_ENABLED=0`
   to avoid a cgo type-check artifact in the `net` package; nixpkgs `go-mockery` is built with Go
-  1.26 so it parses the module's `go 1.26` directive natively.
+  1.27 so it parses the module's `go 1.27` directive natively.
 - Mocked interfaces: `FluxService`, `KubeService`, `KubeStore`, `MetricsService`,
   `PatchableResource`, `RealtimeService`, `UseCase`.
 - Tests use `testify` assertions.

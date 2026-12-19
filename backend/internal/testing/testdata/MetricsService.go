@@ -17,10 +17,19 @@ func NewMetricsService(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MetricsService {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MetricsService{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -74,7 +83,7 @@ type MetricsService_GetCurrentUsage_Call struct {
 // GetCurrentUsage is a helper method to define mock.On call
 //   - ctx context.Context
 //   - uids []string
-func (_e *MetricsService_Expecter) GetCurrentUsage(ctx interface{}, uids interface{}) *MetricsService_GetCurrentUsage_Call {
+func (_e *MetricsService_Expecter) GetCurrentUsage(ctx any, uids any) *MetricsService_GetCurrentUsage_Call {
 	return &MetricsService_GetCurrentUsage_Call{Call: _e.mock.On("GetCurrentUsage", ctx, uids)}
 }
 
@@ -141,7 +150,7 @@ type MetricsService_GetNodeUsage_Call struct {
 
 // GetNodeUsage is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MetricsService_Expecter) GetNodeUsage(ctx interface{}) *MetricsService_GetNodeUsage_Call {
+func (_e *MetricsService_Expecter) GetNodeUsage(ctx any) *MetricsService_GetNodeUsage_Call {
 	return &MetricsService_GetNodeUsage_Call{Call: _e.mock.On("GetNodeUsage", ctx)}
 }
 
@@ -203,7 +212,7 @@ type MetricsService_GetResourceMetrics_Call struct {
 //   - ctx context.Context
 //   - uid string
 //   - rng string
-func (_e *MetricsService_Expecter) GetResourceMetrics(ctx interface{}, uid interface{}, rng interface{}) *MetricsService_GetResourceMetrics_Call {
+func (_e *MetricsService_Expecter) GetResourceMetrics(ctx any, uid any, rng any) *MetricsService_GetResourceMetrics_Call {
 	return &MetricsService_GetResourceMetrics_Call{Call: _e.mock.On("GetResourceMetrics", ctx, uid, rng)}
 }
 
@@ -276,7 +285,7 @@ type MetricsService_GetStorageUsage_Call struct {
 // GetStorageUsage is a helper method to define mock.On call
 //   - ctx context.Context
 //   - uids []string
-func (_e *MetricsService_Expecter) GetStorageUsage(ctx interface{}, uids interface{}) *MetricsService_GetStorageUsage_Call {
+func (_e *MetricsService_Expecter) GetStorageUsage(ctx any, uids any) *MetricsService_GetStorageUsage_Call {
 	return &MetricsService_GetStorageUsage_Call{Call: _e.mock.On("GetStorageUsage", ctx, uids)}
 }
 

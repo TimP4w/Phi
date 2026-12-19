@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, type MockedObject } from "vitest";
 
 import { ReconcileUseCase } from "./reconcile.usecase";
 import { SuspendUseCase } from "./suspend.usecase";
@@ -19,7 +19,7 @@ const resourceSvc = (over: Partial<ResourceService> = {}): ResourceService => ({
   ...over,
 });
 
-let notifier: Notifier & { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+let notifier: MockedObject<Notifier>;
 beforeEach(() => {
   notifier = { success: vi.fn(), error: vi.fn() };
 });

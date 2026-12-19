@@ -17,10 +17,19 @@ func NewFluxService(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *FluxService {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &FluxService{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -74,7 +83,7 @@ type FluxService_Reconcile_Call struct {
 // Reconcile is a helper method to define mock.On call
 //   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Reconcile(ctx interface{}, el interface{}) *FluxService_Reconcile_Call {
+func (_e *FluxService_Expecter) Reconcile(ctx any, el any) *FluxService_Reconcile_Call {
 	return &FluxService_Reconcile_Call{Call: _e.mock.On("Reconcile", ctx, el)}
 }
 
@@ -142,7 +151,7 @@ type FluxService_Resume_Call struct {
 // Resume is a helper method to define mock.On call
 //   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Resume(ctx interface{}, el interface{}) *FluxService_Resume_Call {
+func (_e *FluxService_Expecter) Resume(ctx any, el any) *FluxService_Resume_Call {
 	return &FluxService_Resume_Call{Call: _e.mock.On("Resume", ctx, el)}
 }
 
@@ -210,7 +219,7 @@ type FluxService_Suspend_Call struct {
 // Suspend is a helper method to define mock.On call
 //   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Suspend(ctx interface{}, el interface{}) *FluxService_Suspend_Call {
+func (_e *FluxService_Expecter) Suspend(ctx any, el any) *FluxService_Suspend_Call {
 	return &FluxService_Suspend_Call{Call: _e.mock.On("Suspend", ctx, el)}
 }
 

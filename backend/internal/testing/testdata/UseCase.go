@@ -16,10 +16,19 @@ func NewUseCase[I any, O any](t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *UseCase[I, O] {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &UseCase[I, O]{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -73,7 +82,7 @@ type UseCase_Execute_Call[I any, O any] struct {
 // Execute is a helper method to define mock.On call
 //   - context1 context.Context
 //   - v I
-func (_e *UseCase_Expecter[I, O]) Execute(context1 interface{}, v interface{}) *UseCase_Execute_Call[I, O] {
+func (_e *UseCase_Expecter[I, O]) Execute(context1 any, v any) *UseCase_Execute_Call[I, O] {
 	return &UseCase_Execute_Call[I, O]{Call: _e.mock.On("Execute", context1, v)}
 }
 

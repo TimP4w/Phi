@@ -17,10 +17,19 @@ func NewKubeService(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *KubeService {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &KubeService{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -128,7 +137,7 @@ type KubeService_GetEvents_Call struct {
 
 // GetEvents is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *KubeService_Expecter) GetEvents(ctx interface{}) *KubeService_GetEvents_Call {
+func (_e *KubeService_Expecter) GetEvents(ctx any) *KubeService_GetEvents_Call {
 	return &KubeService_GetEvents_Call{Call: _e.mock.On("GetEvents", ctx)}
 }
 
@@ -191,7 +200,7 @@ type KubeService_GetResourceYAML_Call struct {
 // GetResourceYAML is a helper method to define mock.On call
 //   - ctx context.Context
 //   - resource kubernetes.Resource
-func (_e *KubeService_Expecter) GetResourceYAML(ctx interface{}, resource interface{}) *KubeService_GetResourceYAML_Call {
+func (_e *KubeService_Expecter) GetResourceYAML(ctx any, resource any) *KubeService_GetResourceYAML_Call {
 	return &KubeService_GetResourceYAML_Call{Call: _e.mock.On("GetResourceYAML", ctx, resource)}
 }
 
@@ -259,7 +268,7 @@ type KubeService_PatchResource_Call struct {
 // PatchResource is a helper method to define mock.On call
 //   - ctx context.Context
 //   - pr kubernetes.PatchableResource
-func (_e *KubeService_Expecter) PatchResource(ctx interface{}, pr interface{}) *KubeService_PatchResource_Call {
+func (_e *KubeService_Expecter) PatchResource(ctx any, pr any) *KubeService_PatchResource_Call {
 	return &KubeService_PatchResource_Call{Call: _e.mock.On("PatchResource", ctx, pr)}
 }
 
@@ -304,7 +313,7 @@ type KubeService_WatchEvents_Call struct {
 
 // WatchEvents is a helper method to define mock.On call
 //   - onEvent func(*kubernetes.Event)
-func (_e *KubeService_Expecter) WatchEvents(onEvent interface{}) *KubeService_WatchEvents_Call {
+func (_e *KubeService_Expecter) WatchEvents(onEvent any) *KubeService_WatchEvents_Call {
 	return &KubeService_WatchEvents_Call{Call: _e.mock.On("WatchEvents", onEvent)}
 }
 
@@ -357,7 +366,7 @@ type KubeService_WatchLogs_Call struct {
 //   - ctx context.Context
 //   - pod kubernetes.Resource
 //   - onLog func(kubernetes.KubeLog)
-func (_e *KubeService_Expecter) WatchLogs(ctx interface{}, pod interface{}, onLog interface{}) *KubeService_WatchLogs_Call {
+func (_e *KubeService_Expecter) WatchLogs(ctx any, pod any, onLog any) *KubeService_WatchLogs_Call {
 	return &KubeService_WatchLogs_Call{Call: _e.mock.On("WatchLogs", ctx, pod, onLog)}
 }
 
@@ -410,7 +419,7 @@ type KubeService_WatchResources_Call struct {
 //   - addFunc func(kubernetes.Resource)
 //   - updateFunc func(oldEl kubernetes.Resource, newEl kubernetes.Resource)
 //   - deleteFunc func(kubernetes.Resource)
-func (_e *KubeService_Expecter) WatchResources(apis interface{}, addFunc interface{}, updateFunc interface{}, deleteFunc interface{}) *KubeService_WatchResources_Call {
+func (_e *KubeService_Expecter) WatchResources(apis any, addFunc any, updateFunc any, deleteFunc any) *KubeService_WatchResources_Call {
 	return &KubeService_WatchResources_Call{Call: _e.mock.On("WatchResources", apis, addFunc, updateFunc, deleteFunc)}
 }
 

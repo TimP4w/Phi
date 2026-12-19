@@ -17,10 +17,19 @@ func NewKubeStore(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *KubeStore {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &KubeStore{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -65,7 +74,7 @@ type KubeStore_AddEvent_Call struct {
 //   - ev kubernetes.Event
 //   - ttl time.Duration
 //   - max int
-func (_e *KubeStore_Expecter) AddEvent(resourceUID interface{}, ev interface{}, ttl interface{}, max interface{}) *KubeStore_AddEvent_Call {
+func (_e *KubeStore_Expecter) AddEvent(resourceUID any, ev any, ttl any, max any) *KubeStore_AddEvent_Call {
 	return &KubeStore_AddEvent_Call{Call: _e.mock.On("AddEvent", resourceUID, ev, ttl, max)}
 }
 
@@ -133,7 +142,7 @@ type KubeStore_FindChildrenResourcesByRef_Call struct {
 
 // FindChildrenResourcesByRef is a helper method to define mock.On call
 //   - ref string
-func (_e *KubeStore_Expecter) FindChildrenResourcesByRef(ref interface{}) *KubeStore_FindChildrenResourcesByRef_Call {
+func (_e *KubeStore_Expecter) FindChildrenResourcesByRef(ref any) *KubeStore_FindChildrenResourcesByRef_Call {
 	return &KubeStore_FindChildrenResourcesByRef_Call{Call: _e.mock.On("FindChildrenResourcesByRef", ref)}
 }
 
@@ -186,7 +195,7 @@ type KubeStore_GetEventsByResourceUID_Call struct {
 
 // GetEventsByResourceUID is a helper method to define mock.On call
 //   - resourceUID string
-func (_e *KubeStore_Expecter) GetEventsByResourceUID(resourceUID interface{}) *KubeStore_GetEventsByResourceUID_Call {
+func (_e *KubeStore_Expecter) GetEventsByResourceUID(resourceUID any) *KubeStore_GetEventsByResourceUID_Call {
 	return &KubeStore_GetEventsByResourceUID_Call{Call: _e.mock.On("GetEventsByResourceUID", resourceUID)}
 }
 
@@ -239,7 +248,7 @@ type KubeStore_GetResourceByUID_Call struct {
 
 // GetResourceByUID is a helper method to define mock.On call
 //   - uid string
-func (_e *KubeStore_Expecter) GetResourceByUID(uid interface{}) *KubeStore_GetResourceByUID_Call {
+func (_e *KubeStore_Expecter) GetResourceByUID(uid any) *KubeStore_GetResourceByUID_Call {
 	return &KubeStore_GetResourceByUID_Call{Call: _e.mock.On("GetResourceByUID", uid)}
 }
 
@@ -325,7 +334,7 @@ type KubeStore_RemoveResource_Call struct {
 
 // RemoveResource is a helper method to define mock.On call
 //   - uid string
-func (_e *KubeStore_Expecter) RemoveResource(uid interface{}) *KubeStore_RemoveResource_Call {
+func (_e *KubeStore_Expecter) RemoveResource(uid any) *KubeStore_RemoveResource_Call {
 	return &KubeStore_RemoveResource_Call{Call: _e.mock.On("RemoveResource", uid)}
 }
 
@@ -377,7 +386,7 @@ type KubeStore_SetReconciling_Call struct {
 // SetReconciling is a helper method to define mock.On call
 //   - uid string
 //   - reconciling bool
-func (_e *KubeStore_Expecter) SetReconciling(uid interface{}, reconciling interface{}) *KubeStore_SetReconciling_Call {
+func (_e *KubeStore_Expecter) SetReconciling(uid any, reconciling any) *KubeStore_SetReconciling_Call {
 	return &KubeStore_SetReconciling_Call{Call: _e.mock.On("SetReconciling", uid, reconciling)}
 }
 
@@ -434,7 +443,7 @@ type KubeStore_SetSuspended_Call struct {
 // SetSuspended is a helper method to define mock.On call
 //   - uid string
 //   - suspended bool
-func (_e *KubeStore_Expecter) SetSuspended(uid interface{}, suspended interface{}) *KubeStore_SetSuspended_Call {
+func (_e *KubeStore_Expecter) SetSuspended(uid any, suspended any) *KubeStore_SetSuspended_Call {
 	return &KubeStore_SetSuspended_Call{Call: _e.mock.On("SetSuspended", uid, suspended)}
 }
 
@@ -492,7 +501,7 @@ type KubeStore_UpdateResource_Call struct {
 
 // UpdateResource is a helper method to define mock.On call
 //   - newResource kubernetes.Resource
-func (_e *KubeStore_Expecter) UpdateResource(newResource interface{}) *KubeStore_UpdateResource_Call {
+func (_e *KubeStore_Expecter) UpdateResource(newResource any) *KubeStore_UpdateResource_Call {
 	return &KubeStore_UpdateResource_Call{Call: _e.mock.On("UpdateResource", newResource)}
 }
 
