@@ -2,6 +2,7 @@ package kubernetesusecases
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,8 +10,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
+	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/realtime"
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func makeWatchLogsUseCase(t *testing.T) (*WatchLogsUseCase, *mocks.KubeService, *mocks.KubeStore, *mocks.RealtimeService) {
@@ -29,8 +33,30 @@ func TestWatchLogsUseCase_ResourceNotFound(t *testing.T) {
 
 	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "missing"})
 
-	assert.ErrorContains(t, err, "resource not found")
+	assert.ErrorIs(t, err, kube.ErrNotFound)
 	rtSvc.AssertNotCalled(t, "AddConnectionListener")
+}
+
+func TestWatchLogsUseCase_WatchErrorIsLogged(t *testing.T) {
+	uc, kubeSvc, store, rtSvc := makeWatchLogsUseCase(t)
+	core, logs := observer.New(zap.WarnLevel)
+	uc.logger = logging.PhiLogger{SugaredLogger: zap.New(core).Sugar()}
+
+	pod := &kube.Resource{UID: "pod-uid", Kind: "Pod", Name: "my-pod", Namespace: "default"}
+	store.On("GetResourceByUID", "pod-uid").Return(pod)
+	rtSvc.On("AddConnectionListener", mock.Anything).Return()
+	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).Return(errors.New("stream closed"))
+
+	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return logs.Len() == 1 }, time.Second, 10*time.Millisecond)
+	entry := logs.All()[0]
+	assert.Equal(t, "Log watch ended with error", entry.Message)
+	fields := entry.ContextMap()
+	assert.Equal(t, "c1", fields["client_id"])
+	assert.Equal(t, "pod-uid", fields["resource_id"])
+	assert.Equal(t, "stream closed", fields["error"])
 }
 
 func TestWatchLogsUseCase_NotAPod(t *testing.T) {
@@ -142,4 +168,37 @@ func TestWatchLogsUseCase_OnLog_SendsToSubscribingClientOnly(t *testing.T) {
 
 	rtSvc.AssertExpectations(t)
 	rtSvc.AssertNotCalled(t, "Broadcast")
+}
+
+func TestWatchLogsUseCase_OnCloseRemovesListener(t *testing.T) {
+	uc, kubeSvc, store, rtSvc := makeWatchLogsUseCase(t)
+	pod := &kube.Resource{UID: "pod-uid", Kind: "Pod", Name: "my-pod", Namespace: "default"}
+	store.On("GetResourceByUID", pod.UID).Return(pod)
+
+	var listener realtime.Listener
+	started := make(chan struct{})
+	rtSvc.On("AddConnectionListener", mock.Anything).Run(func(args mock.Arguments) {
+		listener = args.Get(0).(realtime.Listener)
+	}).Return()
+	rtSvc.On("RemoveConnectionListener", "c1").Return()
+	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		close(started)
+		<-args.Get(1).(context.Context).Done()
+	}).Return(nil)
+
+	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: pod.UID})
+	require.NoError(t, err)
+	require.NotNil(t, listener.OnClose)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("WatchLogs goroutine did not start")
+	}
+	listener.OnClose("c1")
+
+	rtSvc.AssertCalled(t, "RemoveConnectionListener", "c1")
+	uc.mu.Lock()
+	_, exists := uc.watchers["c1"]
+	uc.mu.Unlock()
+	assert.False(t, exists)
 }

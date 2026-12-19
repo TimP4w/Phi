@@ -9,23 +9,20 @@ import (
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
 )
 
-// Production marshals the unstructured object with yaml.v2, which nests
-// everything under a top-level "object" key — the parser must handle that.
-const vulnReportYAML = `object:
-  apiVersion: aquasecurity.github.io/v1alpha1
-  kind: VulnerabilityReport
-  metadata:
-    name: replicaset-myapp
-  report:
-    summary:
-      criticalCount: 1
-    vulnerabilities:
-      - vulnerabilityID: CVE-2024-0001
-        severity: CRITICAL
-        resource: libssl
-      - vulnerabilityID: CVE-2024-0002
-        severity: HIGH
-        resource: libc
+const vulnReportYAML = `apiVersion: aquasecurity.github.io/v1alpha1
+kind: VulnerabilityReport
+metadata:
+  name: replicaset-myapp
+report:
+  summary:
+    criticalCount: 1
+  vulnerabilities:
+  - vulnerabilityID: CVE-2024-0001
+    severity: CRITICAL
+    resource: libssl
+  - vulnerabilityID: CVE-2024-0002
+    severity: HIGH
+    resource: libc
 `
 
 func TestGetTrivyFindingsUseCase_ParsesVulnerabilities(t *testing.T) {

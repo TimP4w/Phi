@@ -3,12 +3,14 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
+	"github.com/timp4w/phi/internal/core/logging"
 	shared "github.com/timp4w/phi/internal/core/shared"
 )
 
@@ -68,11 +70,12 @@ func (rc *ResourceController) GetDescribe(w http.ResponseWriter, r *http.Request
 	}
 	yamlData, err := rc.getResourceYAMLUseCase.Execute(kubernetesusecases.GetResourceYAMLInput{ResourceUid: resourceUid})
 	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
+		if isNotFound(err) {
 			http.Error(w, "Resource not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf("Error getting resource: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).Error("Could not get resource YAML")
+		http.Error(w, "Could not get resource", http.StatusInternalServerError)
 		return
 	}
 
@@ -92,25 +95,10 @@ func (rc *ResourceController) GetDescribe(w http.ResponseWriter, r *http.Request
 // @Failure 500 {string} string "Internal server error"
 // @Router /api/resource/{id}/reconcile [patch]
 func (rc *ResourceController) PatchReconcile(w http.ResponseWriter, r *http.Request) {
-	resourceUid := chi.URLParam(r, "id")
-	if resourceUid == "" {
-		http.Error(w, "UID is required", http.StatusBadRequest)
-		return
-	}
-
-	_, err := rc.reconcileUseCase.Execute(kubernetesusecases.ReconcileInput{ResourceUid: resourceUid})
-	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
-			http.Error(w, "Resource not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, fmt.Sprintf("Error reconciling resource: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status": "success"}`))
+	rc.handleResourceMutation(w, r, "reconcile", func(uid string) error {
+		_, err := rc.reconcileUseCase.Execute(kubernetesusecases.ReconcileInput{ResourceUid: uid})
+		return err
+	})
 }
 
 // SuspendResource godoc
@@ -124,25 +112,10 @@ func (rc *ResourceController) PatchReconcile(w http.ResponseWriter, r *http.Requ
 // @Failure 500 {string} string "Internal server error"
 // @Router /api/resource/{id}/suspend [patch]
 func (rc *ResourceController) PatchSuspend(w http.ResponseWriter, r *http.Request) {
-	resourceUid := chi.URLParam(r, "id")
-	if resourceUid == "" {
-		http.Error(w, "UID is required", http.StatusBadRequest)
-		return
-	}
-
-	_, err := rc.suspendUseCase.Execute(kubernetesusecases.SuspendUseCaseInput{UID: resourceUid})
-	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
-			http.Error(w, "Resource not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, fmt.Sprintf("Error suspending resource: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status": "success"}`))
+	rc.handleResourceMutation(w, r, "suspend", func(uid string) error {
+		_, err := rc.suspendUseCase.Execute(kubernetesusecases.SuspendUseCaseInput{UID: uid})
+		return err
+	})
 }
 
 // ResumeResource godoc
@@ -156,26 +129,37 @@ func (rc *ResourceController) PatchSuspend(w http.ResponseWriter, r *http.Reques
 // @Failure 500 {string} string "Internal server error"
 // @Router /api/resource/{id}/resume [patch]
 func (rc *ResourceController) PatchResume(w http.ResponseWriter, r *http.Request) {
-	resourceUid := chi.URLParam(r, "id")
+	rc.handleResourceMutation(w, r, "resume", func(uid string) error {
+		_, err := rc.resumeUseCase.Execute(kubernetesusecases.ResumeUseCaseInput{UID: uid})
+		return err
+	})
+}
 
-	if resourceUid == "" {
+// isNotFound covers both a miss in the store and an object deleted from the
+// cluster between the store lookup and the API call.
+func isNotFound(err error) bool {
+	return errors.Is(err, kube.ErrNotFound) || apierrors.IsNotFound(err)
+}
+
+func (rc *ResourceController) handleResourceMutation(w http.ResponseWriter, r *http.Request, action string, execute func(string) error) {
+	uid := chi.URLParam(r, "id")
+	if uid == "" {
 		http.Error(w, "UID is required", http.StatusBadRequest)
 		return
 	}
 
-	_, err := rc.resumeUseCase.Execute(kubernetesusecases.ResumeUseCaseInput{UID: resourceUid})
-	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
+	if err := execute(uid); err != nil {
+		if isNotFound(err) {
 			http.Error(w, "Resource not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf("Error resuming resource: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).WithField("action", action).Error("Resource mutation failed")
+		http.Error(w, "Could not mutate resource", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status": "success"}`))
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "success"})
 }
 
 // GetTrivyFindings godoc
@@ -201,13 +185,15 @@ func (rc *ResourceController) GetTrivyFindings(w http.ResponseWriter, r *http.Re
 			http.Error(w, "Report not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf("Error getting Trivy findings: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).Error("Could not get Trivy findings")
+		http.Error(w, "Could not get Trivy findings", http.StatusInternalServerError)
 		return
 	}
 
 	jsonFindings, err := json.Marshal(findings)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Could not marshal findings: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).Error("Could not marshal Trivy findings")
+		http.Error(w, "Could not marshal findings", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -224,12 +210,14 @@ func (rc *ResourceController) GetTrivyFindings(w http.ResponseWriter, r *http.Re
 func (rc *ResourceController) GetEvents(w http.ResponseWriter, r *http.Request) {
 	events, err := rc.getEventsUseCase.Execute(struct{}{})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Error getting events: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).Error("Could not get events")
+		http.Error(w, "Could not get events", http.StatusInternalServerError)
 		return
 	}
 	jsonEvents, err := json.Marshal(events)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Could not marshal events: %v", err), http.StatusInternalServerError)
+		logging.Logger().WithError(err).Error("Could not marshal events")
+		http.Error(w, "Could not marshal events", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

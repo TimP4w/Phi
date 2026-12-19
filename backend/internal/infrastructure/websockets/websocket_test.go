@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,6 +62,29 @@ func TestWebSocket_SendMessage_ClientNotFound(t *testing.T) {
 	wm := NewWebSocketManager().(*WebSocketManagerImpl)
 	err := wm.SendMessage(realtime.Message{Type: realtime.RESOURCE_SYNC}, "nonexistent-id")
 	assert.ErrorContains(t, err, "not found")
+}
+
+func TestWebSocket_SendMessage_ConcurrentRemovalDoesNotPanic(t *testing.T) {
+	for range 1000 {
+		wm := NewWebSocketManager().(*WebSocketManagerImpl)
+		clientID := "client"
+		wm.clientWriteChans[clientID] = make(chan []byte, 1)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = wm.SendMessage(realtime.Message{Type: realtime.RESOURCE_SYNC}, clientID)
+		}()
+		go func() {
+			defer wg.Done()
+			wm.lock.Lock()
+			close(wm.clientWriteChans[clientID])
+			delete(wm.clientWriteChans, clientID)
+			wm.lock.Unlock()
+		}()
+		wg.Wait()
+	}
 }
 
 func TestWebSocket_AddConnectionListener_CalledOnDisconnect(t *testing.T) {

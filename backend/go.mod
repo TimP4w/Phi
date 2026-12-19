@@ -14,7 +14,6 @@ require (
 	github.com/xlab/treeprint v1.2.0
 	go.uber.org/fx v1.24.0
 	go.uber.org/zap v1.28.0
-	gopkg.in/yaml.v2 v2.4.0
 	k8s.io/api v0.36.1
 	k8s.io/apimachinery v0.36.1
 )
@@ -103,5 +102,6 @@ require (
 	golang.org/x/sync v0.20.0
 	k8s.io/cli-runtime v0.36.1
 	k8s.io/client-go v0.36.1
+	pgregory.net/rapid v1.3.0
 	sigs.k8s.io/yaml v1.6.0
 )

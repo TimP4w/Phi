@@ -13,6 +13,16 @@ import (
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
 )
 
+// assertToolError asserts a tool reported failure to the caller as an error
+// result rather than a Go error (which mcp-go would surface as a JSON-RPC
+// internal error).
+func assertToolError(t *testing.T, result *mcplib.CallToolResult, err error, substr string) {
+	t.Helper()
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	assert.Contains(t, result.Content[0].(mcplib.TextContent).Text, substr)
+}
+
 func TestListResources_NoFilter(t *testing.T) {
 	store := mocks.NewKubeStore(t)
 	store.On("GetResources").Return(map[string]*kube.Resource{
@@ -97,18 +107,18 @@ func TestGetResource_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.getResource(context.Background(), req)
+	result, err := tools.getResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestGetResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.getResource(context.Background(), req)
+	result, err := tools.getResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestGetTree_Success(t *testing.T) {
@@ -144,9 +154,9 @@ func TestGetTree_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.getTree(context.Background(), req)
+	result, err := tools.getTree(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestDiagnoseResource_WithFailures(t *testing.T) {
@@ -182,6 +192,50 @@ func TestDiagnoseResource_WithFailures(t *testing.T) {
 	assert.Contains(t, text, "GitRepository/flux-system")
 }
 
+func diagnose(t *testing.T, res *kube.Resource) string {
+	t.Helper()
+	store := mocks.NewKubeStore(t)
+	store.On("GetResourceByUID", res.UID).Return(res)
+	store.On("GetEventsByResourceUID", res.UID).Return([]kube.Event(nil))
+	tools := &mcpTools{store: store}
+	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": res.UID}}}
+
+	result, err := tools.diagnoseResource(context.Background(), req)
+
+	require.NoError(t, err)
+	return result.Content[0].(mcplib.TextContent).Text
+}
+
+func TestDiagnoseResource_HealthyNodeHasNoFailingConditions(t *testing.T) {
+	text := diagnose(t, &kube.Resource{
+		UID: "node-uid", Kind: "Node", Name: "worker-1", Status: kube.StatusSuccess,
+		Conditions: []kube.Condition{
+			{Type: "Ready", Status: "True", Reason: "KubeletReady"},
+			{Type: "MemoryPressure", Status: "False", Reason: "KubeletHasSufficientMemory"},
+			{Type: "DiskPressure", Status: "False", Reason: "KubeletHasNoDiskPressure"},
+			{Type: "PIDPressure", Status: "False", Reason: "KubeletHasSufficientPID"},
+			{Type: "NetworkUnavailable", Status: "False", Reason: "RouteCreated"},
+		},
+	})
+
+	assert.Contains(t, text, "No failing conditions.")
+	assert.NotContains(t, text, "MemoryPressure")
+}
+
+func TestDiagnoseResource_NegativePolarityTrueIsFailing(t *testing.T) {
+	text := diagnose(t, &kube.Resource{
+		UID: "ks-uid", Kind: "Kustomization", Name: "my-app", Status: kube.StatusFailed,
+		Conditions: []kube.Condition{
+			{Type: "Ready", Status: "True", Reason: "ReconciliationSucceeded"},
+			{Type: "Stalled", Status: "True", Reason: "DependencyNotReady"},
+		},
+	})
+
+	assert.Contains(t, text, "Failing Conditions:")
+	assert.Contains(t, text, "Stalled: True")
+	assert.NotContains(t, text, "Ready: True")
+}
+
 func TestDiagnoseResource_NotFound(t *testing.T) {
 	store := mocks.NewKubeStore(t)
 	store.On("GetResourceByUID", "missing").Return((*kube.Resource)(nil))
@@ -189,9 +243,9 @@ func TestDiagnoseResource_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.diagnoseResource(context.Background(), req)
+	result, err := tools.diagnoseResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestGetEvents_NoFilter(t *testing.T) {
@@ -264,18 +318,18 @@ func TestReconcileResource_NotFound(t *testing.T) {
 	tools := &mcpTools{reconcileUC: reconcileUC}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.reconcileResource(context.Background(), req)
+	result, err := tools.reconcileResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "not found")
+	assertToolError(t, result, err, "not found")
 }
 
 func TestReconcileResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.reconcileResource(context.Background(), req)
+	result, err := tools.reconcileResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestSuspendResource_Success(t *testing.T) {
@@ -296,9 +350,9 @@ func TestSuspendResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.suspendResource(context.Background(), req)
+	result, err := tools.suspendResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestResumeResource_Success(t *testing.T) {
@@ -319,7 +373,7 @@ func TestResumeResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.resumeResource(context.Background(), req)
+	result, err := tools.resumeResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }

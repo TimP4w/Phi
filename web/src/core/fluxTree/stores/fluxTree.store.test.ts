@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { FluxTreeStore } from "./fluxTree.store";
+import { FluxTreeStore, MAX_LOG_LINES } from "./fluxTree.store";
 import { ResourceStatus } from "../models/tree";
 import { makeDto } from "../../../test/fixtures";
 import { FLUX_NAMESPACE } from "../constants/resources.const";
@@ -110,6 +110,31 @@ describe("FluxTreeStore", () => {
       const s = new FluxTreeStore();
       expect(() => s.appendLog({ log: "x", timestamp: new Date(), container: "c" } as never)).not.toThrow();
     });
+
+    it("caps the log buffer at MAX_LOG_LINES, dropping the oldest lines", () => {
+      const s = new FluxTreeStore();
+      s.syncResources([makeDto({ uid: "a" })]);
+      s.setSelectedResource(s.findResourceByUid("a")!);
+      for (let i = 0; i <= MAX_LOG_LINES; i++) {
+        s.appendLog({ log: `line-${i}`, timestamp: new Date(), container: "main" } as never);
+      }
+      const logs = s.logsFor("a");
+      expect(logs).toHaveLength(MAX_LOG_LINES);
+      expect(logs[0].log).toBe("line-1");
+      expect(logs.at(-1)!.log).toBe(`line-${MAX_LOG_LINES}`);
+    });
+
+    it("clearLogs drops the buffer for a uid only", () => {
+      const s = new FluxTreeStore();
+      s.syncResources([makeDto({ uid: "a" }), makeDto({ uid: "b" })]);
+      s.setSelectedResource(s.findResourceByUid("a")!);
+      s.appendLog({ log: "a1", timestamp: new Date(), container: "c" } as never);
+      s.setSelectedResource(s.findResourceByUid("b")!);
+      s.appendLog({ log: "b1", timestamp: new Date(), container: "c" } as never);
+      s.clearLogs("a");
+      expect(s.logsFor("a")).toEqual([]);
+      expect(s.logsFor("b")).toHaveLength(1);
+    });
   });
 
   describe("computed collections and lookups", () => {
@@ -120,6 +145,8 @@ describe("FluxTreeStore", () => {
         makeDto({ uid: "app-b", kind: "Kustomization", group: "kustomize.toolkit.fluxcd.io", name: "b-app", fluxRole: "application" }),
         makeDto({ uid: "app-a", kind: "HelmRelease", group: "helm.toolkit.fluxcd.io", name: "a-app", fluxRole: "application" }),
         makeDto({ uid: "repo", kind: "GitRepository", group: "source.toolkit.fluxcd.io", name: "repo", fluxRole: "repository" }),
+        makeDto({ uid: "bucket", kind: "Bucket", group: "source.toolkit.fluxcd.io", name: "bucket", fluxRole: "repository" }),
+        makeDto({ uid: "helm-repo", kind: "HelmRepository", group: "source.toolkit.fluxcd.io", name: "charts", fluxRole: "repository" }),
         makeDto({ uid: "node", kind: "Node", name: "node-1" }),
       ]);
       return s;
@@ -130,7 +157,7 @@ describe("FluxTreeStore", () => {
     });
 
     it("returns repositories filtered by flux role", () => {
-      expect(populated().repositories.map((r) => r.name)).toEqual(["repo"]);
+      expect(populated().repositories.map((r) => r.name)).toEqual(["bucket", "charts", "repo"]);
     });
 
     it("returns core Nodes only", () => {
@@ -149,6 +176,12 @@ describe("FluxTreeStore", () => {
       expect(s.findRepositoryByNameAndKind("repo")).toBeNull();
       expect(s.findRepositoryByRef({ name: "repo", kind: "GitRepository" })?.uid).toBe("repo");
       expect(s.findRepositoryByRef()).toBeNull();
+    });
+
+    it("returns null for repository-role sources without a URL (Bucket, HelmRepository)", () => {
+      const s = populated();
+      expect(s.findRepositoryByRef({ name: "bucket", kind: "Bucket" })).toBeNull();
+      expect(s.findRepositoryByNameAndKind("charts", "HelmRepository")).toBeNull();
     });
   });
 

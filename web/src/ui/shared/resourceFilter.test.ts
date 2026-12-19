@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { subtreeHasMatch } from "./resourceFilter";
+import { hasActiveResourceFilter, subtreeHasMatch } from "./resourceFilter";
 import { ResourceStatus } from "../../core/fluxTree/models/tree";
 import { kubeResource, withChildren } from "../../test/fixtures";
 
@@ -28,5 +28,17 @@ describe("subtreeHasMatch", () => {
       kubeResource({ kind: "Pod", status: "success" }),
     ]);
     expect(subtreeHasMatch(root, { statuses: [ResourceStatus.FAILED], kinds: [] })).toBe(false);
+  });
+});
+
+describe("hasActiveResourceFilter", () => {
+  it("is false for a missing or empty filter", () => {
+    expect(hasActiveResourceFilter(undefined)).toBe(false);
+    expect(hasActiveResourceFilter({ statuses: [], kinds: [] })).toBe(false);
+  });
+
+  it("is true when either statuses or kinds are set", () => {
+    expect(hasActiveResourceFilter({ statuses: [ResourceStatus.FAILED], kinds: [] })).toBe(true);
+    expect(hasActiveResourceFilter({ statuses: [], kinds: ["Pod"] })).toBe(true);
   });
 });

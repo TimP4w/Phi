@@ -7,8 +7,11 @@ import {
   statusChipColor,
   STATUS_BUCKETS,
   conditionDotClass,
+  conditionTone,
+  failingCondition,
 } from "./helpers";
 import { Condition, ResourceStatus } from "../../core/fluxTree/models/tree";
+import { kubeResource } from "../../test/fixtures";
 
 const cond = (over: Partial<{ type: string; status: boolean; reason: string }>): Condition =>
   Object.assign(
@@ -104,5 +107,34 @@ describe("conditionDotClass", () => {
 
   it("returns the muted default when nothing matches", () => {
     expect(conditionDotClass(cond({ type: "Custom", reason: "Whatever" }))).toBe("bg-segment");
+  });
+});
+
+describe("conditionTone", () => {
+  it("classifies by type first, then reason, then default", () => {
+    expect(conditionTone(cond({ type: "Ready", status: true }))).toBe("success");
+    expect(conditionTone(cond({ type: "Ready", status: false }))).toBe("danger");
+    expect(conditionTone(cond({ type: "Failed", status: true }))).toBe("danger");
+    expect(conditionTone(cond({ type: "Custom", reason: "Progressing" }))).toBe("warning");
+    expect(conditionTone(cond({ type: "Custom", reason: "Whatever" }))).toBe("default");
+  });
+});
+
+describe("failingCondition", () => {
+  const failing = { type: "Ready", status: "False", message: "boom", reason: "Err", lastTransitionTime: "2026-01-01T00:00:00Z" };
+  const passing = { ...failing, status: "True", message: "fine" };
+
+  it("returns the first false condition of a failed or warning resource", () => {
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [passing, failing] }))?.message).toBe("boom");
+    expect(failingCondition(kubeResource({ status: "warning", conditions: [failing] }))?.message).toBe("boom");
+  });
+
+  it("returns nothing for healthy statuses even with false conditions", () => {
+    expect(failingCondition(kubeResource({ status: "success", conditions: [failing] }))).toBeUndefined();
+    expect(failingCondition(kubeResource({ status: "pending", conditions: [failing] }))).toBeUndefined();
+  });
+
+  it("returns nothing when no condition is false", () => {
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [passing] }))).toBeUndefined();
   });
 });

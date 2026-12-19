@@ -14,7 +14,7 @@ import { Message } from "./core/realtime/models/message";
 import { WebSocketService } from "./core/realtime/services/webSocket.service";
 import { HandleWsMessageUseCase } from "./core/realtime/usecases/handleWsMessage.usecase";
 import { TYPES } from "./core/shared/types";
-import { Listener } from "./infrastructure/backend/websocket/services/impl/webSocket.service.impl";
+import { Listener } from "./core/realtime/models/listener";
 
 const root = ReactDOM.createRoot(
   document.getElementById("root") as HTMLElement

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestSuspendUseCase_Success(t *testing.T) {
@@ -51,4 +53,19 @@ func TestSuspendUseCase_SuspendFailed(t *testing.T) {
 	_, err := uc.Execute(SuspendUseCaseInput{UID: "hr-uid"})
 
 	assert.ErrorContains(t, err, "failed to suspend")
+}
+
+func TestSuspendUseCase_WrapsFluxErrorForUnwrapping(t *testing.T) {
+	store := mocks.NewKubeStore(t)
+	flux := mocks.NewFluxService(t)
+
+	res := &kube.Resource{UID: "ks-uid", Kind: "Kustomization"}
+	store.On("GetResourceByUID", "ks-uid").Return(res)
+	apiErr := apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "ks")
+	flux.On("Suspend", *res).Return((*kube.Resource)(nil), apiErr)
+
+	uc := NewSuspendUseCase(flux, store)
+	_, err := uc.Execute(SuspendUseCaseInput{UID: "ks-uid"})
+
+	assert.ErrorIs(t, err, apiErr)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
@@ -67,6 +70,32 @@ func TestGetDescribe_NotFoundMapsTo404(t *testing.T) {
 		Return([]byte(nil), kube.ErrNotFound)
 
 	rec := doRequest(rc, http.MethodGet, "/api/resource/missing/describe")
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// deletedFromCluster mimics a use case wrapping the API server's 404 for an
+// object that vanished after the store lookup.
+func deletedFromCluster() error {
+	return fmt.Errorf("failed: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "x"))
+}
+
+func TestGetDescribe_APINotFoundMapsTo404(t *testing.T) {
+	rc, yaml, _, _, _, _, _ := newResourceController(t)
+	yaml.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "gone"}).
+		Return([]byte(nil), deletedFromCluster())
+
+	rec := doRequest(rc, http.MethodGet, "/api/resource/gone/describe")
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestPatchReconcile_APINotFoundMapsTo404(t *testing.T) {
+	rc, _, reconcile, _, _, _, _ := newResourceController(t)
+	reconcile.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "gone"}).
+		Return(struct{}{}, deletedFromCluster())
+
+	rec := doRequest(rc, http.MethodPatch, "/api/resource/gone/reconcile")
 
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }

@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
   VisualizationNodeData,
-  ResourceStatus,
   KubeResource,
   FluxResource,
   Kustomization,
@@ -15,6 +14,7 @@ import {
   PersistentVolume,
 } from "../../../core/fluxTree/models/tree";
 import { formatBytes } from "../../shared/format";
+import { failingCondition } from "../../shared/helpers";
 import AppLogo from "../resource-icon/ResourceIcon";
 import StatusChip from "../status-chip/StatusChip";
 import { Handle, NodeProps, Position, Node } from "@xyflow/react";
@@ -103,12 +103,7 @@ function Resource({ data }: ResourceProps) {
 
   const extraInfo = useMemo(() => getExtraInfo(treeNode), [treeNode]);
 
-  const failureMessage = useMemo(() => {
-    if (treeNode.status !== ResourceStatus.FAILED && treeNode.status !== ResourceStatus.WARNING) {
-      return null;
-    }
-    return treeNode.conditions.find((c) => !c.status)?.message ?? null;
-  }, [treeNode]);
+  const failureMessage = failingCondition(treeNode)?.message ?? null;
 
   const isSuspended = treeNode instanceof FluxResource && treeNode.isSuspended;
 

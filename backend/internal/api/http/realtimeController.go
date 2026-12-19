@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/timp4w/phi/internal/core/logging"
 	realtimeusecases "github.com/timp4w/phi/internal/core/realtime/usecases"
 	shared "github.com/timp4w/phi/internal/core/shared"
 )
@@ -30,9 +31,9 @@ func (rc *RealtimeController) HandleWs(w http.ResponseWriter, r *http.Request) {
 		W: w,
 		R: r,
 	}
-	_, err := rc.upgradeConnectionUseCase.Execute(input)
-	if err != nil {
-		http.Error(w, "Something Went Wrong", http.StatusInternalServerError)
-		return
+	// The upgrader has already replied (or hijacked the connection) by the time
+	// Execute returns, so writing to w here would only log a superfluous write.
+	if _, err := rc.upgradeConnectionUseCase.Execute(input); err != nil {
+		logging.Logger().WithError(err).Debug("WebSocket upgrade failed")
 	}
 }

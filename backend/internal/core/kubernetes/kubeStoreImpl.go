@@ -142,17 +142,17 @@ func (k *KubeStoreImpl) removeOwnedResourceRefs(res *Resource) {
 	ref := res.GetRef()
 	k.removeOwnerRef(ref, res.UID)
 
-	refResources, exists := k.resourcesRefs[ref]
+	children, exists := k.resourcesRefs[ref]
 	if !exists {
 		return
 	}
 
-	if k.isOnlyOwnerOfRef(ref) {
+	for _, child := range children {
+		child.ParentIDs = removeUID(child.ParentIDs, res.UID)
+	}
+	if k.isOnlyOwnerOfRef(ref) && len(children) == 0 {
 		delete(k.resourcesRefs, ref)
-		logger.WithField("ref", ref).Debug("Removed owned resourcesRefs entry")
-	} else {
-		k.filterChildrenFromRef(res, ref, refResources)
-		logger.WithField("ref", ref).Debug("Filtered children from resourcesRefs entry")
+		logger.WithField("ref", ref).Debug("Removed empty resourcesRefs entry")
 	}
 }
 
@@ -160,17 +160,6 @@ func (k *KubeStoreImpl) removeOwnedResourceRefs(res *Resource) {
 // from the owner index) still owns the given ref.
 func (k *KubeStoreImpl) isOnlyOwnerOfRef(ref string) bool {
 	return len(k.ownersByRef[ref]) == 0
-}
-
-// filterChildrenFromRef removes this resource's children from the ref
-func (k *KubeStoreImpl) filterChildrenFromRef(res *Resource, ref string, refResources []*Resource) {
-	var filteredRefs []*Resource
-	for _, childRes := range refResources {
-		if childRes.UID != res.UID {
-			filteredRefs = append(filteredRefs, childRes)
-		}
-	}
-	k.resourcesRefs[ref] = filteredRefs
 }
 
 // removeFromParentRefs removes the resource from all parent references.
@@ -218,7 +207,7 @@ func (k *KubeStoreImpl) FindChildrenResourcesByRef(ref string) []Resource {
 	}
 	var result []Resource
 	for _, resource := range resources {
-		result = append(result, *resource)
+		result = append(result, resource.Clone())
 	}
 	logger.WithField("child_count", len(result)).Debug("Found children for ref")
 	return result
@@ -273,17 +262,13 @@ func (k *KubeStoreImpl) UpdateResource(newResource Resource) *Resource {
 
 	logger.Debug("Resource found, updated existing resource")
 	oldSelfRef := existing.GetRef()
-	oldParentRefs := append([]string(nil), existing.ParentRefs...)
+	oldParentRefs, _ := k.parentRefsForResource(existing)
 	*existing = newResource.Clone()
 	updated := existing
 	newSelfRef := updated.GetRef()
 
-	if len(oldParentRefs) > 0 {
-		for _, parentRef := range oldParentRefs {
-			k.removeResourceFromRef(parentRef, updated.UID)
-		}
-	} else {
-		k.removeFromParentRefs(updated, updated.UID)
+	for _, parentRef := range oldParentRefs {
+		k.removeResourceFromRef(parentRef, updated.UID)
 	}
 	if oldSelfRef != newSelfRef {
 		k.removeOwnerRef(oldSelfRef, updated.UID)
@@ -318,6 +303,15 @@ func appendUIDIfMissing(uids []string, uid string) []string {
 		}
 	}
 	return append(uids, uid)
+}
+
+func removeUID(uids []string, uid string) []string {
+	for i, existing := range uids {
+		if existing == uid {
+			return append(uids[:i], uids[i+1:]...)
+		}
+	}
+	return uids
 }
 
 func (k *KubeStoreImpl) SetSuspended(uid string, suspended bool) bool {

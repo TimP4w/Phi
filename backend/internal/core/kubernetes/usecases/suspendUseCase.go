@@ -37,7 +37,7 @@ func (uc *SuspendUseCase) Execute(input SuspendUseCaseInput) (struct{}, error) {
 	_, err := uc.fluxService.Suspend(*el)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to suspend resource")
-		return struct{}{}, fmt.Errorf("failed to suspend resource: %v", err)
+		return struct{}{}, fmt.Errorf("failed to suspend resource: %w", err)
 	}
 
 	uc.kubeStore.SetSuspended(input.UID, true)

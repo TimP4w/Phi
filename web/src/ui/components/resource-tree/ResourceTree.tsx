@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { KubeResource, ResourceStatus } from "../../../core/fluxTree/models/tree";
+import { KubeResource } from "../../../core/fluxTree/models/tree";
 import { Skeleton, Tooltip } from "@heroui/react";
 import { useState } from "react";
 import AppLogo from "../resource-icon/ResourceIcon";
@@ -11,9 +11,10 @@ import StatusChip from "../status-chip/StatusChip";
 import {
   ResourceFilter,
   collectMatchingSubtrees,
+  hasActiveResourceFilter,
   nodeMatchesFilter,
 } from "../../shared/resourceFilter";
-import { statusDotClass } from "../../shared/helpers";
+import { failingCondition, statusDotClass } from "../../shared/helpers";
 import { useInjection } from "inversify-react";
 import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import {
@@ -65,7 +66,7 @@ const ResourceTree: React.FC<ResourceTreeProps> = observer(
       );
     }
 
-    const hasActiveFilter = filter && (filter.statuses.length > 0 || filter.kinds.length > 0);
+    const hasActiveFilter = hasActiveResourceFilter(filter);
     // The root computes the match set once (O(n)); descendants inherit it. Recomputed
     // each render rather than memoized so it stays correct as the observed tree mutates.
     const activeMatchSet =
@@ -81,11 +82,7 @@ const ResourceTree: React.FC<ResourceTreeProps> = observer(
     const canExpand = hasChildren;
     const shouldShowChildren = isExpanded && canExpand;
 
-    const failureMessage =
-      resource.status === ResourceStatus.FAILED ||
-      resource.status === ResourceStatus.WARNING
-        ? resource.conditions.find((c) => !c.status)?.message
-        : undefined;
+    const failureMessage = failingCondition(resource)?.message;
 
     const dimmed = hasActiveFilter && !nodeMatchesFilter(resource, filter!);
 

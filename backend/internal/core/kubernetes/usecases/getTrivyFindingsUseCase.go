@@ -138,27 +138,16 @@ func (uc *GetTrivyFindingsUseCase) fetchFindings(resource kubernetes.Resource, l
 		return TrivyFindings{}, err
 	}
 
-	// GetResourceYAML marshals the unstructured object with gopkg.in/yaml.v2,
-	// which nests the whole object under a top-level "object" key. Accept either
-	// shape so this does not silently break if that serialization ever changes.
-	type reportHolder struct {
-		Report map[string]json.RawMessage `json:"report"`
-	}
 	var parsed struct {
-		reportHolder
-		Object reportHolder `json:"object"`
+		Report map[string]json.RawMessage `json:"report"`
 	}
 	if err := yaml.Unmarshal(yamlData, &parsed); err != nil {
 		logger.WithError(err).Error("Failed to parse Trivy report")
 		return TrivyFindings{}, fmt.Errorf("failed to parse Trivy report: %w", err)
 	}
-	report := parsed.Report
-	if report == nil {
-		report = parsed.Object.Report
-	}
 
 	items := []map[string]any{}
-	if raw, ok := report[trivyItemsKey[resource.TrivyMetadata.ReportType]]; ok {
+	if raw, ok := parsed.Report[trivyItemsKey[resource.TrivyMetadata.ReportType]]; ok {
 		if err := json.Unmarshal(raw, &items); err != nil {
 			logger.WithError(err).Warn("Failed to parse Trivy findings array")
 		}

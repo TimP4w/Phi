@@ -156,15 +156,6 @@ const TrivyFindingsModal: React.FC<Props> = observer(
     // Key the effect on the contents, not the array reference, so it does not refetch on every parent re-render while the modal is open.
     const uidsKey = reportUids.join(",");
 
-    // Resolve a report's target workload (kind/namespace/name) to a resource UID so each finding can deep-link to it.
-    const targetUidLookup = useMemo(() => {
-      const lookup = new Map<string, string>();
-      fluxTreeStore.resources.forEach((r) => {
-        lookup.set(`${r.kind}/${r.namespace ?? ""}/${r.name}`, r.uid);
-      });
-      return lookup;
-    }, [fluxTreeStore.resources]);
-
     useEffect(() => {
       if (!isOpen || uidsKey === "") {
         setRows([]);
@@ -173,6 +164,12 @@ const TrivyFindingsModal: React.FC<Props> = observer(
       const uids = uidsKey.split(",");
       let cancelled = false;
       setLoading(true);
+
+      // Resolve each report's target workload (kind/namespace/name) to a resource UID so findings can deep-link to it; built per fetch since the store's map instance never changes.
+      const targetUidLookup = new Map<string, string>();
+      fluxTreeStore.resources.forEach((r) => {
+        targetUidLookup.set(`${r.kind}/${r.namespace ?? ""}/${r.name}`, r.uid);
+      });
 
       // Fetch reports through a small worker pool. Each request makes the backend do a live apiserver lookup, so firing all of them at once (a cluster can have hundreds of reports) floods and crashes the backend. The pool also stops early once the modal closes.
       (async () => {
@@ -218,7 +215,7 @@ const TrivyFindingsModal: React.FC<Props> = observer(
       return () => {
         cancelled = true;
       };
-    }, [isOpen, uidsKey, getTrivyFindings, targetUidLookup]);
+    }, [isOpen, uidsKey, getTrivyFindings, fluxTreeStore]);
 
     // Reset filters each time the modal opens, seeding the severity filter from the count the user clicked.
     useEffect(() => {

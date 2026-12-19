@@ -38,10 +38,10 @@ func buildMapperRegistry() map[kube.GroupKind]mapperFunc {
 		gkOf(groupFluxKustom, "Kustomization"):  mapKustomizationData,
 		gkOf(groupFluxHelm, "HelmRelease"):      mapHelmReleaseData,
 		gkOf(groupFluxSource, "GitRepository"):  mapGitRepositoryData,
-		gkOf(groupFluxSource, "HelmChart"):      mapHelmChartData,
+		gkOf(groupFluxSource, "HelmChart"):      fluxData(false),
 		gkOf(groupFluxSource, "HelmRepository"): mapHelmRepositoryData,
 		gkOf(groupFluxSource, "OCIRepository"):  mapOciRepositoryData,
-		gkOf(groupFluxSource, "Bucket"):         mapBucketData,
+		gkOf(groupFluxSource, "Bucket"):         fluxData(false),
 
 		gkOf(groupFluxNotif, "Alert"):                 fluxData(true),
 		gkOf(groupFluxNotif, "Provider"):              fluxData(true),

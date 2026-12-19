@@ -27,9 +27,13 @@ func NewResourceWSController(
 }
 
 func (rc *ResourceWSController) HandleWatchLogs(message realtime.Message) {
+	resourceID, ok := message.Message.(string)
+	if !ok || resourceID == "" {
+		return
+	}
 	input := kubernetesusecases.WatchLogsUseCaseInput{
 		ClientID:   message.ClientId,
-		ResourceID: message.Message.(string),
+		ResourceID: resourceID,
 	}
 	rc.watchLogsUseCase.Execute(input)
 }

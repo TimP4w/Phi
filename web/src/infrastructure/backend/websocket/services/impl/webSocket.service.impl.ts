@@ -1,15 +1,20 @@
 import { injectable } from "inversify";
 import { Message } from "../../../../../core/realtime/models/message";
+import { Listener } from "../../../../../core/realtime/models/listener";
 import { REALTIME_CONST } from "../../../../../core/realtime/constants/realtime.const";
 import { env } from "../../../../../core/shared/env";
 import logger from "../../../../../core/shared/logger";
 import { WebSocketService } from "../../../../../core/realtime/services/webSocket.service";
 import { connectionStatus } from "../../../../../core/realtime/connectionStatus";
 
-export type Listener = {
-  id: string;
-  handle: (data: Message) => void;
-};
+const SUBSCRIPTION_TYPES = new Set<string>([
+  REALTIME_CONST.START_WATCH_METRICS,
+  REALTIME_CONST.STOP_WATCH_METRICS,
+  REALTIME_CONST.START_WATCH_LOGS,
+]);
+
+const metricsChannel = (message: Message): string =>
+  String((message.message as { channel?: string } | undefined)?.channel ?? "");
 
 @injectable()
 class WebSocketServiceImpl implements WebSocketService {
@@ -21,6 +26,13 @@ class WebSocketServiceImpl implements WebSocketService {
   pingInterval: ReturnType<typeof setInterval> | null = null;
   clientId: string = "";
   private intentionalClose = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // Frames sent while the socket is not open, flushed on the next open.
+  private pending: Message[] = [];
+  // The backend drops per-client watchers on close, so the last subscription per
+  // metrics channel and the last log watch are replayed on every open.
+  private metricsSubscriptions = new Map<string, Message>();
+  private logsSubscription: Message | null = null;
 
   constructor() {
     logger.debug("Loading WebSocketService");
@@ -56,6 +68,9 @@ class WebSocketServiceImpl implements WebSocketService {
       connectionStatus.markConnected();
       this.retryCount = 0;
       this.startPing();
+      const queued = this.pending.filter((m) => !SUBSCRIPTION_TYPES.has(m.type));
+      this.pending = [];
+      for (const message of [...this.subscriptions(), ...queued]) this.send(message);
     };
 
     this.socket.onmessage = (event: MessageEvent) => {
@@ -118,7 +133,8 @@ class WebSocketServiceImpl implements WebSocketService {
       this.retryCount++;
       const retryTimeout = Math.min(1000 * Math.pow(2, this.retryCount), 30000);
       connectionStatus.markReconnecting(this.retryCount, this.maxRetries);
-      setTimeout(() => {
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
         logger.debug(`Reconnection attempt #${this.retryCount}`);
         this.connect();
       }, retryTimeout);
@@ -142,19 +158,49 @@ class WebSocketServiceImpl implements WebSocketService {
   }
 
   sendMessage(message: Message): void {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      message.clientId = this.clientId;
-      this.socket.send(JSON.stringify(message));
+    this.remember(message);
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.send(message);
     } else {
-      logger.error("WebSocket is not open");
+      this.pending.push(message);
     }
   }
 
   disconnect(): void {
-    if (this.socket) {
-      this.intentionalClose = true;
-      this.socket.close();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
+    const state = this.socket?.readyState;
+    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) {
+      this.intentionalClose = true;
+      this.socket!.close();
+    }
+  }
+
+  private send(message: Message): void {
+    message.clientId = this.clientId;
+    this.socket!.send(JSON.stringify(message));
+  }
+
+  private remember(message: Message): void {
+    switch (message.type) {
+      case REALTIME_CONST.START_WATCH_METRICS:
+        this.metricsSubscriptions.set(metricsChannel(message), message);
+        break;
+      case REALTIME_CONST.STOP_WATCH_METRICS:
+        this.metricsSubscriptions.delete(metricsChannel(message));
+        break;
+      case REALTIME_CONST.START_WATCH_LOGS:
+        this.logsSubscription = message;
+        break;
+    }
+  }
+
+  private subscriptions(): Message[] {
+    const all = [...this.metricsSubscriptions.values()];
+    if (this.logsSubscription) all.push(this.logsSubscription);
+    return all;
   }
 }
 

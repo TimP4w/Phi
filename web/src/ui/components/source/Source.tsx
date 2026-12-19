@@ -9,6 +9,7 @@ import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { RESOURCE_TYPE } from "../../../core/fluxTree/constants/resources.const";
 import { GitCommitHorizontal } from "lucide-react";
 import { Link } from "@heroui/react";
+import { gitCommitUrl } from "../../shared/format";
 
 type SourceProps = {
   fluxResource: FluxResource;
@@ -36,26 +37,28 @@ const Source: React.FC<SourceProps> = ({ fluxResource: node }: SourceProps) => {
     }
 
     const sourceUrl = source.getURL();
-    const sourceCode = source.getCode();
-    const url = () => {
-      if (sourceUrl) {
-        const domain = sourceUrl.slice(sourceUrl.indexOf("@") + 1);
-        return `https://${domain}/commit/${kustomization.getLastAttemptedHash()}`;
-      }
+    const hash = kustomization.getLastAttemptedHash();
+    const label = (
+      <>
+        <GitCommitHorizontal />
+        {" " + hash.slice(0, 8)}
+        {source.getCode()}
+      </>
+    );
+    const className = "flex items-center gap-2 font-mono text-xs text-white";
 
-      return "";
-    };
+    if (!sourceUrl || !hash) {
+      return <span className={className}>{label}</span>;
+    }
 
     return (
       <Link
-        href={url()}
-        className="flex items-center gap-2 font-mono text-xs hover:underline text-white"
+        href={gitCommitUrl(sourceUrl, hash)}
+        className={`${className} hover:underline`}
         target="_blank"
         rel="noreferrer"
       >
-        <GitCommitHorizontal />
-        {" " + kustomization.getLastAttemptedHash().slice(0, 8)}
-        {sourceCode}
+        {label}
       </Link>
     );
   }

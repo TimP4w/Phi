@@ -34,7 +34,10 @@ import {
   COLOR_HEALTHY,
   COLOR_UNHEALTHY,
 } from "../../../core/network/usecases/NetworkTopology.usecase";
-import { ResourceFilter } from "../../shared/resourceFilter";
+import {
+  ResourceFilter,
+  hasActiveResourceFilter,
+} from "../../shared/resourceFilter";
 import { statusDotClass } from "../../shared/helpers";
 import ReconcileSuspendButtonGroup from "../../components/play-pause/ReconcileSuspendButtonGroup";
 import {
@@ -311,14 +314,15 @@ const ResourceView: React.FC = observer(() => {
     return () => stopWatchMetrics.execute("tree");
   }, [metricsUids, watchMetrics, stopWatchMetrics]);
 
-  // The docked detail panel follows the selected node, resetting to the root resource on navigation.
-  const [selectedNode, setSelectedNode] = useState<KubeResource | undefined>(
-    undefined,
-  );
+  // The docked detail panel follows the selected node, resetting to the root resource on
+  // navigation. Only the UID is kept so the panel always renders the store's live object.
+  const [selectedUid, setSelectedUid] = useState<string | undefined>();
   useEffect(() => {
-    setSelectedNode(resource);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setSelectedUid(resource?.uid);
   }, [resource?.uid]);
+  const selectedNode = selectedUid
+    ? fluxTreeStore.findResourceByUid(selectedUid)
+    : undefined;
 
   // On navigation, default the kind filter to the flux app layer when the subtree is
   // large (apps nested as grandchildren); otherwise start unfiltered. Decided once per
@@ -379,7 +383,7 @@ const ResourceView: React.FC = observer(() => {
     [statusFilters, kindFilters],
   );
 
-  const hasActiveFilter = statusFilters.length > 0 || kindFilters.length > 0;
+  const hasActiveFilter = hasActiveResourceFilter(activeFilter);
 
   const toggleStatus = (s: ResourceStatus) =>
     updateFilterParam(
@@ -400,7 +404,7 @@ const ResourceView: React.FC = observer(() => {
       { replace: true },
     );
 
-  const selectNode = (node: KubeResource | undefined) => setSelectedNode(node);
+  const selectNode = (node: KubeResource) => setSelectedUid(node.uid);
 
   return (
     <div className="h-screen flex flex-col bg-background overflow-hidden">

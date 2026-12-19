@@ -1,6 +1,5 @@
 import { atomOneDark, CodeBlock } from "react-code-blocks";
-import * as jsyml from "js-yaml";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { observer } from "mobx-react-lite";
 import { COLORS } from "../../shared/colors";
 import { Button } from "@heroui/react";
@@ -14,20 +13,8 @@ type DescribeTabProps = {
 export const DescribeTab = observer(({ describe, isLoading }: DescribeTabProps) => {
   const [copied, setCopied] = useState(false);
 
-  const yaml = useMemo(() => {
-    if (!describe) return "";
-    type YamlObject = {
-      object: { metadata: { managedFields?: unknown[] } };
-    };
-    const yamlObject: YamlObject = jsyml.load(describe) as YamlObject;
-    if (yamlObject.object?.metadata) {
-      delete yamlObject.object.metadata.managedFields;
-    }
-    return jsyml.dump(yamlObject);
-  }, [describe]);
-
   const handleCopy = () => {
-    navigator.clipboard.writeText(yaml).then(() => {
+    navigator.clipboard.writeText(describe ?? "").then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
@@ -67,7 +54,7 @@ export const DescribeTab = observer(({ describe, isLoading }: DescribeTabProps) 
         {copied ? "Copied!" : "Copy"}
       </Button>
       <CodeBlock
-        text={yaml}
+        text={describe}
         language="yaml"
         showLineNumbers
         customStyle={{ background: COLORS.MAIN }}

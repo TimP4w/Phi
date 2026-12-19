@@ -5,6 +5,10 @@ export type ResourceFilter = {
   kinds: string[];
 };
 
+export function hasActiveResourceFilter(filter?: ResourceFilter): filter is ResourceFilter {
+  return !!filter && (filter.statuses.length > 0 || filter.kinds.length > 0);
+}
+
 export function nodeMatchesFilter(node: KubeResource, filter: ResourceFilter): boolean {
   const statusMatch = filter.statuses.length === 0 || filter.statuses.includes(node.status);
   const kindMatch = filter.kinds.length === 0 || filter.kinds.includes(node.kind);

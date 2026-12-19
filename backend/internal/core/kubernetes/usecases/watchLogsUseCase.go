@@ -51,7 +51,7 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 	pod := uc.kubeStore.GetResourceByUID(in.ResourceID)
 	if pod == nil {
 		logger.Error("Resource not found")
-		return struct{}{}, fmt.Errorf("resource not found")
+		return struct{}{}, kubernetes.ErrNotFound
 	}
 	if pod.Kind != "Pod" {
 		logger.WithField("kind", pod.Kind).Error("Resource is not a pod")
@@ -73,6 +73,7 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 			if clientID == in.ClientID {
 				logger.Debug("Cancelled log subscription")
 				cancel()
+				uc.realtimeService.RemoveConnectionListener(in.ClientID)
 				uc.mu.Lock()
 				delete(uc.watchers, in.ClientID)
 				uc.mu.Unlock()
@@ -86,9 +87,14 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 		"pod_namespace": pod.Namespace,
 	}).Info("Starting log watch")
 
-	go uc.kubeService.WatchLogs(*pod, ctx, func(logEntry kubernetes.KubeLog) {
-		uc.onLog(in.ClientID, in.ResourceID, logEntry)
-	})
+	go func() {
+		err := uc.kubeService.WatchLogs(*pod, ctx, func(logEntry kubernetes.KubeLog) {
+			uc.onLog(in.ClientID, in.ResourceID, logEntry)
+		})
+		if err != nil {
+			logger.WithError(err).Warn("Log watch ended with error")
+		}
+	}()
 
 	return struct{}{}, nil
 }

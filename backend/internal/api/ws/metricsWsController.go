@@ -9,6 +9,20 @@ import (
 	shared "github.com/timp4w/phi/internal/core/shared"
 )
 
+// maxSubscriptionUIDs bounds the per-message UID list so a client cannot make
+// every tick fan out an unbounded PromQL matcher.
+const maxSubscriptionUIDs = 500
+
+var knownChannels = map[string]bool{
+	metricsusecases.ChannelTree:      true,
+	metricsusecases.ChannelDashboard: true,
+	metricsusecases.ChannelDetail:    true,
+}
+
+func validSubscription(in metricsusecases.WatchMetricsInput) bool {
+	return knownChannels[in.Channel] && len(in.UIDs) <= maxSubscriptionUIDs
+}
+
 type MetricsWSController struct {
 	watchMetricsUseCase shared.UseCase[metricsusecases.WatchMetricsInput, struct{}]
 }
@@ -42,12 +56,16 @@ func (mc *MetricsWSController) handle(action string) func(realtime.Message) {
 		if err == nil {
 			err = json.Unmarshal(raw, &input)
 		}
-		// An empty channel would register a junk subscription the ticker
+		// An unknown channel would register a junk subscription the ticker
 		// serves until disconnect (or no-op a STOP) — drop the message.
-		if err != nil || input.Channel == "" {
+		if err != nil || !validSubscription(input) {
 			logging.Logger().
 				WithError(err).
-				WithField("client_id", message.ClientId).
+				WithFields(map[string]any{
+					"client_id": message.ClientId,
+					"channel":   input.Channel,
+					"uid_count": len(input.UIDs),
+				}).
 				Warn("Ignoring metrics subscription message with invalid payload")
 			return
 		}

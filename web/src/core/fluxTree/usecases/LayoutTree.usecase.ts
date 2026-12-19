@@ -2,9 +2,10 @@ import { Edge, Node } from "@xyflow/react";
 import { inject, injectable } from "inversify";
 import UseCase from "../../shared/usecase";
 import { FluxTreeStore } from "../stores/fluxTree.store";
-import ELK, { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk.bundled.js";
+import ELK from "elkjs/lib/elk.bundled.js";
 import { RESOURCE_TYPE } from "../constants/resources.const";
 import { VisualizationNodeData } from "../models/tree";
+import { layoutWithElk } from "../../shared/elkLayout";
 
 type Output = { nodes: Node<VisualizationNodeData>[]; edges: Edge[] };
 type Input = { nodeId: string };
@@ -27,68 +28,14 @@ export class LayoutTreeUseCase extends UseCase<Input, Promise<Output>> {
 
   public execute(input: Input): Promise<Output> {
     const { nodes, edges } = this.buildNodesAndEdges(input.nodeId);
-
-    const isHorizontal = this.elkOptions?.["elk.direction"] === "RIGHT";
-
-    const graph: ElkNode = {
-      id: "root",
-      layoutOptions: this.elkOptions,
-      children: nodes.map((node) => ({
-        ...node,
-        targetPosition: isHorizontal ? "left" : "top", // Adjust the target and source handle positions based on the layout direction.
-        sourcePosition: isHorizontal ? "right" : "bottom",
-        width: 240, // Hardcode a width and height for elk to use when layouting.
-        height: 96,
-      })),
-      edges: edges as unknown[] as ElkExtendedEdge[],
-    };
-
-    return this.elk.layout(graph).then((layoutedGraph: ElkNode) => {
-      if (!layoutedGraph.children) {
-        return { nodes: [], edges: [] };
-      }
-      return {
-        nodes: layoutedGraph.children.map((node) => ({
-          ...node,
-          position: {
-            x: node.x!,
-            y: node.y!,
-          },
-        })) as Node<VisualizationNodeData>[],
-        edges: (layoutedGraph.edges as unknown[] as Edge[]) || [],
-      };
-    });
+    return this.relayout(nodes, edges);
   }
 
   public relayout(
     nodes: Node<VisualizationNodeData>[],
     edges: Edge[],
   ): Promise<Output> {
-    const isHorizontal = this.elkOptions["elk.direction"] === "RIGHT";
-
-    const graph: ElkNode = {
-      id: "root",
-      layoutOptions: this.elkOptions,
-      children: nodes.map((node) => ({
-        ...node,
-        targetPosition: isHorizontal ? "left" : "top",
-        sourcePosition: isHorizontal ? "right" : "bottom",
-        width: 240,
-        height: 96,
-      })),
-      edges: edges as unknown[] as ElkExtendedEdge[],
-    };
-
-    return this.elk.layout(graph).then((layoutedGraph) => {
-      if (!layoutedGraph.children) return { nodes: [], edges: [] };
-      return {
-        nodes: layoutedGraph.children.map((node) => ({
-          ...node,
-          position: { x: node.x!, y: node.y! },
-        })) as Node<VisualizationNodeData>[],
-        edges: (layoutedGraph.edges as unknown[] as Edge[]) || [],
-      };
-    });
+    return layoutWithElk(this.elk, this.elkOptions, nodes, edges);
   }
 
   private buildNodesAndEdges(nodeId: string): Output {

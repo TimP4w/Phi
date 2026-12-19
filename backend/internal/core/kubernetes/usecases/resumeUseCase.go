@@ -38,7 +38,7 @@ func (uc *ResumeUseCase) Execute(input ResumeUseCaseInput) (struct{}, error) {
 	_, err := uc.fluxService.Resume(*el)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to resume resource")
-		return struct{}{}, fmt.Errorf("failed to resume resource: %v", err)
+		return struct{}{}, fmt.Errorf("failed to resume resource: %w", err)
 	}
 
 	uc.kubeStore.SetSuspended(input.UID, false)

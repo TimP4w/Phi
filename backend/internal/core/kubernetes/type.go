@@ -419,7 +419,7 @@ type Container struct {
 // clone returns a deep copy so a stored Resource never shares backing storage.
 func (p PodMetadata) clone() PodMetadata {
 	out := PodMetadata{Phase: p.Phase, Image: p.Image}
-	out.Containers = append([]Container(nil), p.Containers...)
+	out.Containers = slices.Clone(p.Containers)
 	return out
 }
 
@@ -621,10 +621,8 @@ Original version: https://github.com/ahmetb/kubectl-tree/blob/8c32ac5fddbb59972a
 */
 
 type ApiResource struct {
-	SingularName string
-	Kind         string
-	Name         string
-	ShortNames   []string
-	Group        string
-	Version      string
+	Kind    string
+	Name    string
+	Group   string
+	Version string
 }

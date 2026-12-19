@@ -23,7 +23,23 @@ type mcpTools struct {
 	metricsSvc      metrics.MetricsService
 }
 
-// getStringArg reads a string tool argument by key from the arguments map.
+// negativePolarityConditions are healthy when False and failing when True.
+var negativePolarityConditions = map[string]bool{
+	"Stalled":            true,
+	"Reconciling":        true,
+	"MemoryPressure":     true,
+	"DiskPressure":       true,
+	"PIDPressure":        true,
+	"NetworkUnavailable": true,
+}
+
+func isFailingCondition(c kube.Condition) bool {
+	if negativePolarityConditions[c.Type] {
+		return c.Status == "True"
+	}
+	return c.Status != "True"
+}
+
 func getStringArg(args map[string]interface{}, key string) string {
 	if v, ok := args[key]; ok {
 		if s, ok := v.(string); ok {
@@ -31,6 +47,37 @@ func getStringArg(args map[string]interface{}, key string) string {
 		}
 	}
 	return ""
+}
+
+// requireUID reads the "uid" argument, returning a tool error result when absent.
+func requireUID(req mcplib.CallToolRequest) (string, *mcplib.CallToolResult) {
+	uid := getStringArg(req.GetArguments(), "uid")
+	if uid == "" {
+		return "", mcplib.NewToolResultError("uid is required")
+	}
+	return uid, nil
+}
+
+// requireResource resolves the "uid" argument against the store, returning a
+// tool error result when the argument is absent or the resource is unknown.
+func (t *mcpTools) requireResource(req mcplib.CallToolRequest) (*kube.Resource, *mcplib.CallToolResult) {
+	uid, errResult := requireUID(req)
+	if errResult != nil {
+		return nil, errResult
+	}
+	resource := t.store.GetResourceByUID(uid)
+	if resource == nil {
+		return nil, mcplib.NewToolResultError("resource not found: " + uid)
+	}
+	return resource, nil
+}
+
+func writeCondition(sb *strings.Builder, c kube.Condition) {
+	fmt.Fprintf(sb, "  - %s: %s — %s: %s\n", c.Type, c.Status, c.Reason, c.Message)
+}
+
+func writeEvent(sb *strings.Builder, e kube.Event) {
+	fmt.Fprintf(sb, "  - %s (%s): %s\n", e.Reason, e.LastObserved.Format("2006-01-02 15:04"), e.Message)
 }
 
 func (t *mcpTools) listResources(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -65,17 +112,12 @@ func (t *mcpTools) listResources(_ context.Context, req mcplib.CallToolRequest) 
 }
 
 func (t *mcpTools) getResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	resource, errResult := t.requireResource(req)
+	if errResult != nil {
+		return errResult, nil
 	}
 
-	resource := t.store.GetResourceByUID(uid)
-	if resource == nil {
-		return nil, fmt.Errorf("resource not found: %s", uid)
-	}
-
-	yamlBytes, err := t.getResourceYAML.Execute(kubernetesusecases.GetResourceYAMLInput{ResourceUid: uid})
+	yamlBytes, err := t.getResourceYAML.Execute(kubernetesusecases.GetResourceYAMLInput{ResourceUid: resource.UID})
 	if err != nil {
 		yamlBytes = []byte(fmt.Sprintf("(could not fetch YAML: %v)", err))
 	}
@@ -92,14 +134,14 @@ func (t *mcpTools) getResource(_ context.Context, req mcplib.CallToolRequest) (*
 	if len(resource.Conditions) > 0 {
 		sb.WriteString("\nConditions:\n")
 		for _, c := range resource.Conditions {
-			fmt.Fprintf(&sb, "  - %s: %s — %s: %s\n", c.Type, c.Status, c.Reason, c.Message)
+			writeCondition(&sb, c)
 		}
 	}
 
-	if events := t.store.GetEventsByResourceUID(uid); len(events) > 0 {
+	if events := t.store.GetEventsByResourceUID(resource.UID); len(events) > 0 {
 		sb.WriteString("\nRecent Events:\n")
 		for _, e := range events {
-			fmt.Fprintf(&sb, "  - %s (%s): %s\n", e.Reason, e.LastObserved.Format("2006-01-02 15:04"), e.Message)
+			writeEvent(&sb, e)
 		}
 	}
 
@@ -110,14 +152,9 @@ func (t *mcpTools) getResource(_ context.Context, req mcplib.CallToolRequest) (*
 }
 
 func (t *mcpTools) getTree(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
-	}
-
-	resource := t.store.GetResourceByUID(uid)
-	if resource == nil {
-		return nil, fmt.Errorf("resource not found: %s", uid)
+	resource, errResult := t.requireResource(req)
+	if errResult != nil {
+		return errResult, nil
 	}
 
 	tree := treeprint.New()
@@ -142,15 +179,11 @@ func (t *mcpTools) addChildrenToTree(node treeprint.Tree, parent kube.Resource, 
 }
 
 func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	resource, errResult := t.requireResource(req)
+	if errResult != nil {
+		return errResult, nil
 	}
-
-	resource := t.store.GetResourceByUID(uid)
-	if resource == nil {
-		return nil, fmt.Errorf("resource not found: %s", uid)
-	}
+	uid := resource.UID
 
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Resource: %s/%s (namespace: %s)\nStatus: %s\n",
@@ -158,14 +191,14 @@ func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequ
 
 	var failing []kube.Condition
 	for _, c := range resource.Conditions {
-		if c.Status != "True" {
+		if isFailingCondition(c) {
 			failing = append(failing, c)
 		}
 	}
 	if len(failing) > 0 {
 		sb.WriteString("\nFailing Conditions:\n")
 		for _, c := range failing {
-			fmt.Fprintf(&sb, "  - %s: %s — %s: %s\n", c.Type, c.Status, c.Reason, c.Message)
+			writeCondition(&sb, c)
 		}
 	} else {
 		sb.WriteString("\nNo failing conditions.\n")
@@ -181,7 +214,7 @@ func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequ
 	if len(errorEvents) > 0 {
 		sb.WriteString("\nError Events:\n")
 		for _, e := range errorEvents {
-			fmt.Fprintf(&sb, "  - %s (%s): %s\n", e.Reason, e.LastObserved.Format("2006-01-02 15:04"), e.Message)
+			writeEvent(&sb, e)
 		}
 	}
 
@@ -231,43 +264,34 @@ func (t *mcpTools) getEvents(_ context.Context, req mcplib.CallToolRequest) (*mc
 }
 
 func (t *mcpTools) reconcileResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	uid, errResult := requireUID(req)
+	if errResult != nil {
+		return errResult, nil
 	}
-
-	_, err := t.reconcileUC.Execute(kubernetesusecases.ReconcileInput{ResourceUid: uid})
-	if err != nil {
-		return nil, err
+	if _, err := t.reconcileUC.Execute(kubernetesusecases.ReconcileInput{ResourceUid: uid}); err != nil {
+		return mcplib.NewToolResultError(err.Error()), nil
 	}
-
 	return mcplib.NewToolResultText(fmt.Sprintf("reconciliation triggered for resource %s", uid)), nil
 }
 
 func (t *mcpTools) suspendResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	uid, errResult := requireUID(req)
+	if errResult != nil {
+		return errResult, nil
 	}
-
-	_, err := t.suspendUC.Execute(kubernetesusecases.SuspendUseCaseInput{UID: uid})
-	if err != nil {
-		return nil, err
+	if _, err := t.suspendUC.Execute(kubernetesusecases.SuspendUseCaseInput{UID: uid}); err != nil {
+		return mcplib.NewToolResultError(err.Error()), nil
 	}
-
 	return mcplib.NewToolResultText(fmt.Sprintf("resource %s suspended", uid)), nil
 }
 
 func (t *mcpTools) resumeResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	uid, errResult := requireUID(req)
+	if errResult != nil {
+		return errResult, nil
 	}
-
-	_, err := t.resumeUC.Execute(kubernetesusecases.ResumeUseCaseInput{UID: uid})
-	if err != nil {
-		return nil, err
+	if _, err := t.resumeUC.Execute(kubernetesusecases.ResumeUseCaseInput{UID: uid}); err != nil {
+		return mcplib.NewToolResultError(err.Error()), nil
 	}
-
 	return mcplib.NewToolResultText(fmt.Sprintf("resource %s resumed", uid)), nil
 }

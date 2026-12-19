@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestReconcileUseCase_Success(t *testing.T) {
@@ -53,4 +55,19 @@ func TestReconcileUseCase_ReconcileFailed(t *testing.T) {
 	_, err := uc.Execute(ReconcileInput{ResourceUid: "ks-uid"})
 
 	assert.ErrorContains(t, err, "failed to reconcile")
+}
+
+func TestReconcileUseCase_WrapsFluxErrorForUnwrapping(t *testing.T) {
+	store := mocks.NewKubeStore(t)
+	flux := mocks.NewFluxService(t)
+
+	res := &kube.Resource{UID: "ks-uid", Kind: "Kustomization"}
+	store.On("GetResourceByUID", "ks-uid").Return(res)
+	apiErr := apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "ks")
+	flux.On("Reconcile", *res).Return((*kube.Resource)(nil), apiErr)
+
+	uc := NewReconcileUseCase(flux, store)
+	_, err := uc.Execute(ReconcileInput{ResourceUid: "ks-uid"})
+
+	assert.ErrorIs(t, err, apiErr)
 }

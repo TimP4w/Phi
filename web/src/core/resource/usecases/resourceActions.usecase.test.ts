@@ -9,6 +9,7 @@ import { REALTIME_CONST } from "../../realtime/constants/realtime.const";
 import { kubeResource } from "../../../test/fixtures";
 import type { ResourceService } from "../services/resource.service";
 import type { Notifier } from "../../shared/notifier";
+import type { FluxTreeStore } from "../../fluxTree/stores/fluxTree.store";
 
 const resourceSvc = (over: Partial<ResourceService> = {}): ResourceService => ({
   describe: vi.fn().mockResolvedValue("yaml"),
@@ -81,20 +82,28 @@ describe("DescribeNodeUseCase", () => {
 
 describe("WatchLogsUseCase", () => {
   const ws = () => ({ sendMessage: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() });
+  const store = () => ({ clearLogs: vi.fn() }) as unknown as FluxTreeStore;
 
-  it("sends a START_WATCH_LOGS message for a Pod", async () => {
+  it("clears the buffered logs then sends a START_WATCH_LOGS message for a Pod", async () => {
     const realtime = ws();
-    await new WatchLogsUseCase(realtime).execute(kubeResource({ uid: "p1", kind: "Pod" }));
+    const flux = store();
+    await new WatchLogsUseCase(realtime, flux).execute(kubeResource({ uid: "p1", kind: "Pod" }));
+    expect(flux.clearLogs).toHaveBeenCalledWith("p1");
     expect(realtime.sendMessage).toHaveBeenCalledWith({ type: REALTIME_CONST.START_WATCH_LOGS, message: "p1" });
+    expect((flux.clearLogs as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]).toBeLessThan(
+      realtime.sendMessage.mock.invocationCallOrder[0],
+    );
   });
 
   it("rejects for a non-Pod resource", async () => {
     const realtime = ws();
-    await expect(new WatchLogsUseCase(realtime).execute(kubeResource({ kind: "Deployment" }))).rejects.toThrow(/not a Pod/);
+    const flux = store();
+    await expect(new WatchLogsUseCase(realtime, flux).execute(kubeResource({ kind: "Deployment" }))).rejects.toThrow(/not a Pod/);
     expect(realtime.sendMessage).not.toHaveBeenCalled();
+    expect(flux.clearLogs).not.toHaveBeenCalled();
   });
 
   it("rejects when no node is given", async () => {
-    await expect(new WatchLogsUseCase(ws()).execute(undefined as never)).rejects.toThrow(/not defined/);
+    await expect(new WatchLogsUseCase(ws(), store()).execute(undefined as never)).rejects.toThrow(/not defined/);
   });
 });

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Chip, Input, Modal, ModalBody, ModalHeader } from "@heroui/react";
 import { Search } from "lucide-react";
 import {
@@ -7,7 +8,7 @@ import {
   ResourceStatus,
 } from "../../../core/fluxTree/models/tree";
 import ResourceRow from "../resource-row/ResourceRow";
-import { statusChipColor } from "../../shared/helpers";
+import { statusChipColor, statusText } from "../../shared/helpers";
 
 type Props = {
   isOpen: boolean;
@@ -33,14 +34,9 @@ const STATUS_ORDER: Record<string, number> = Object.fromEntries(
   ALL_STATUSES.map((s, i) => [s, i]),
 );
 
-const STATUS_LABEL: Record<string, string> = {
-  [ResourceStatus.FAILED]: "Failed",
-  [ResourceStatus.WARNING]: "Warning",
-  [ResourceStatus.PENDING]: "Reconciling",
-  [ResourceStatus.UNKNOWN]: "Unknown",
-  [ResourceStatus.SUSPENDED]: "Suspended",
-  [ResourceStatus.SUCCESS]: "Ready",
-};
+// Fixed-height rows keep the virtual scroll range exact (count × ROW_HEIGHT) so it
+// shrinks correctly when filtering and rows never overlap.
+const ROW_HEIGHT = 56;
 
 /** Generic, searchable list of resources rendered as ResourceRows, shared by the inspector sections. */
 const ResourceListModal: React.FC<Props> = observer(
@@ -109,6 +105,19 @@ const ResourceListModal: React.FC<Props> = observer(
         return next;
       });
 
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const virtualizer = useVirtualizer({
+      count: filtered.length,
+      getScrollElement: () => scrollRef.current,
+      estimateSize: () => ROW_HEIGHT,
+      overscan: 12,
+      getItemKey: (index) => filtered[index]?.uid ?? index,
+    });
+
+    useEffect(() => {
+      virtualizer.scrollToOffset(0);
+    }, [filtered, virtualizer]);
+
     return (
       <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
         <Modal.Container size="lg">
@@ -146,7 +155,7 @@ const ResourceListModal: React.FC<Props> = observer(
                         className="cursor-pointer"
                         onClick={() => toggleStatus(status)}
                       >
-                        {STATUS_LABEL[status] ?? status}
+                        {statusText(status)}
                       </Chip>
                     ))}
                   </div>
@@ -158,12 +167,33 @@ const ResourceListModal: React.FC<Props> = observer(
                 </div>
               ) : (
                 <div
-                  className="overflow-y-auto py-2 px-2"
-                  style={{ maxHeight: "60vh" }}
+                  ref={scrollRef}
+                  className="overflow-y-auto"
+                  style={{ height: "60vh" }}
                 >
-                  {filtered.map((r) => (
-                    <ResourceRow key={r.uid} resource={r} />
-                  ))}
+                  <div
+                    style={{
+                      height: `${virtualizer.getTotalSize()}px`,
+                      position: "relative",
+                      width: "100%",
+                    }}
+                  >
+                    {virtualizer.getVirtualItems().map((vItem) => (
+                      <div
+                        key={vItem.key}
+                        className="absolute top-0 left-0 w-full border-b border-border overflow-hidden"
+                        style={{
+                          height: `${ROW_HEIGHT}px`,
+                          transform: `translateY(${vItem.start}px)`,
+                        }}
+                      >
+                        <ResourceRow
+                          resource={filtered[vItem.index]}
+                          className="rounded-none px-4 h-full"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </ModalBody>

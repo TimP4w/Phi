@@ -20,7 +20,9 @@ func anyUpgradeInput() interface{} {
 	return mock.MatchedBy(func(realtimeusecases.UpgradeConnectionInput) bool { return true })
 }
 
-func TestHandleWs_UpgradeFailureMapsTo500(t *testing.T) {
+// On failure the upgrader has already written its own reply (or hijacked the
+// connection), so the handler must not write a second response.
+func TestHandleWs_UpgradeFailureWritesNothing(t *testing.T) {
 	uc := mocks.NewUseCase[realtimeusecases.UpgradeConnectionInput, bool](t)
 	uc.On("Execute", anyUpgradeInput()).Return(false, errors.New("upgrade failed"))
 
@@ -31,7 +33,8 @@ func TestHandleWs_UpgradeFailureMapsTo500(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ws", nil))
 
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, rec.Body.String())
 }
 
 func TestHandleWs_SuccessLeavesResponseToUseCase(t *testing.T) {

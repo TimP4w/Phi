@@ -53,6 +53,9 @@ func (mapper *KubeMapper) ToResource(obj unstructured.Unstructured, resource str
 	if ts := obj.GetDeletionTimestamp(); ts != nil {
 		el.DeletedAt = &ts.Time
 	}
+	if strings.EqualFold(el.Kind, "Secret") {
+		delete(el.Annotations, lastAppliedConfigAnnotation)
+	}
 
 	for _, ownerRef := range obj.GetOwnerReferences() {
 		el.ParentIDs = append(el.ParentIDs, string(ownerRef.UID))
@@ -178,19 +181,6 @@ func mapFluxMetadata(el *kube.Resource, annotations map[string]string, lastRecon
 	}
 }
 
-func mapHelmChartData(el *kube.Resource, obj unstructured.Unstructured) {
-	helmChart := &sourcev1.HelmChart{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), helmChart)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to HelmChart")
-		return
-	}
-	el.Status = mapFluxResourceStatusForCondition(helmChart.Status.Conditions, false)
-
-	mapConditions(el, helmChart.Status.Conditions)
-	mapFluxMetadata(el, helmChart.GetAnnotations(), helmChart.Status.LastHandledReconcileAt, helmChart.Spec.Suspend, helmChart.Status.Conditions)
-}
-
 func mapGitRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
 	gitRepository := &sourcev1.GitRepository{}
 	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), gitRepository)
@@ -276,18 +266,6 @@ func mapHelmRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
 	}
 
 	mapFluxMetadata(el, helmRepository.GetAnnotations(), helmRepository.Status.LastHandledReconcileAt, helmRepository.Spec.Suspend, helmRepository.Status.Conditions)
-}
-
-func mapBucketData(el *kube.Resource, obj unstructured.Unstructured) {
-	bucket := &sourcev1beta2.Bucket{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), bucket)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Bucket")
-		return
-	}
-	mapConditions(el, bucket.Status.Conditions)
-	el.Status = mapFluxResourceStatusForCondition(bucket.Status.Conditions, false)
-	mapFluxMetadata(el, bucket.GetAnnotations(), bucket.Status.LastHandledReconcileAt, bucket.Spec.Suspend, bucket.Status.Conditions)
 }
 
 func mapPodData(el *kube.Resource, obj unstructured.Unstructured) {
@@ -952,13 +930,6 @@ func nestedString(m map[string]any, key string) string {
 	return s
 }
 
-func nestedInt32(m map[string]any, key string) int32 {
-	if v, ok := m[key].(int64); ok {
-		return int32(v)
-	}
-	return 0
-}
-
 func nestedMap(m map[string]any, key string) map[string]any {
 	if v, ok := m[key].(map[string]any); ok {
 		return v
@@ -1018,7 +989,7 @@ func mapGatewayData(el *kube.Resource, obj unstructured.Unstructured) {
 				Name:     nestedString(lm, "name"),
 				Protocol: nestedString(lm, "protocol"),
 				Hostname: nestedString(lm, "hostname"),
-				Port:     nestedInt32(lm, "port"),
+				Port:     int32(nestedNumber(lm, "port")),
 			})
 			certRefs, ok := nestedMap(lm, "tls")["certificateRefs"].([]any)
 			if !ok {
@@ -1129,7 +1100,7 @@ func mapGatewayRouteData(el *kube.Resource, obj unstructured.Unstructured) {
 					Kind:      kind,
 					Name:      name,
 					Namespace: ns,
-					Port:      nestedInt32(bm, "port"),
+					Port:      int32(nestedNumber(bm, "port")),
 				})
 			}
 		}
@@ -1278,7 +1249,7 @@ func extractUnstructuredConditions(obj unstructured.Unstructured) []map[string]a
 // mapGenericFluxData handles Flux resource types with no type-specific metadata beyond status/suspend/reconcile.
 func mapGenericFluxData(el *kube.Resource, obj unstructured.Unstructured, defaultReadyWhenNoConditions bool) {
 	conditions := conditionsFromUnstructured(obj)
-
+	mapConditions(el, conditions)
 	el.Status = mapFluxResourceStatusForCondition(conditions, defaultReadyWhenNoConditions)
 
 	isSuspended := false

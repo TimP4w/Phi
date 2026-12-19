@@ -28,8 +28,6 @@ func TestFormatCoresAndBytes(t *testing.T) {
 }
 
 func TestGetResourceMetrics_OverLimit(t *testing.T) {
-	store := mocks.NewKubeStore(t)
-	store.On("GetResourceByUID", "p1").Return(&kube.Resource{UID: "p1", Kind: "Pod", Name: "web"})
 	m := activeMetrics(t)
 	m.On("GetCurrentUsage", context.Background(), []string{"p1"}).Return(map[string]metrics.CurrentUsage{
 		"p1": {
@@ -42,7 +40,7 @@ func TestGetResourceMetrics_OverLimit(t *testing.T) {
 		},
 	}, nil)
 
-	tools := &mcpTools{store: store, metricsSvc: m}
+	tools := &mcpTools{store: storeWithPod(t), metricsSvc: m}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "p1"}}}
 	result, err := tools.getResourceMetrics(context.Background(), req)
 
@@ -52,10 +50,17 @@ func TestGetResourceMetrics_OverLimit(t *testing.T) {
 	assert.Contains(t, text, "OVER LIMIT") // memory 600Mi > 512Mi limit
 }
 
+// storeWithPod resolves uid "p1" to a bare Pod.
+func storeWithPod(t *testing.T) *mocks.KubeStore {
+	store := mocks.NewKubeStore(t)
+	store.On("GetResourceByUID", "p1").Return(&kube.Resource{UID: "p1", Kind: "Pod", Name: "web"})
+	return store
+}
+
 func TestGetResourceMetrics_IntegrationDisabled(t *testing.T) {
 	m := mocks.NewMetricsService(t)
 	m.On("Status").Return(metrics.IntegrationStatus{Name: "prometheus", Status: metrics.IntegrationDisabled})
-	tools := &mcpTools{metricsSvc: m}
+	tools := &mcpTools{store: storeWithPod(t), metricsSvc: m}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "p1"}}}
 	result, err := tools.getResourceMetrics(context.Background(), req)
 	require.NoError(t, err)
@@ -63,7 +68,7 @@ func TestGetResourceMetrics_IntegrationDisabled(t *testing.T) {
 }
 
 func TestGetResourceMetrics_NotConfigured(t *testing.T) {
-	tools := &mcpTools{}
+	tools := &mcpTools{store: storeWithPod(t)}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "p1"}}}
 	result, err := tools.getResourceMetrics(context.Background(), req)
 	require.NoError(t, err)
@@ -73,8 +78,8 @@ func TestGetResourceMetrics_NotConfigured(t *testing.T) {
 func TestGetResourceMetrics_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
-	_, err := tools.getResourceMetrics(context.Background(), req)
-	assert.ErrorContains(t, err, "uid is required")
+	result, err := tools.getResourceMetrics(context.Background(), req)
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestGetNodeUsage_Success(t *testing.T) {

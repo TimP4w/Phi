@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestResumeUseCase_Success(t *testing.T) {
@@ -51,4 +53,19 @@ func TestResumeUseCase_ResumeFailed(t *testing.T) {
 	_, err := uc.Execute(ResumeUseCaseInput{UID: "hr-uid"})
 
 	assert.ErrorContains(t, err, "failed to resume")
+}
+
+func TestResumeUseCase_WrapsFluxErrorForUnwrapping(t *testing.T) {
+	store := mocks.NewKubeStore(t)
+	flux := mocks.NewFluxService(t)
+
+	res := &kube.Resource{UID: "ks-uid", Kind: "Kustomization"}
+	store.On("GetResourceByUID", "ks-uid").Return(res)
+	apiErr := apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "ks")
+	flux.On("Resume", *res).Return((*kube.Resource)(nil), apiErr)
+
+	uc := NewResumeUseCase(flux, store)
+	_, err := uc.Execute(ResumeUseCaseInput{UID: "ks-uid"})
+
+	assert.ErrorIs(t, err, apiErr)
 }

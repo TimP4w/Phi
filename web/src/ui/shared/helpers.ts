@@ -1,4 +1,8 @@
-import { Condition, ResourceStatus } from "../../core/fluxTree/models/tree";
+import {
+  Condition,
+  KubeResource,
+  ResourceStatus,
+} from "../../core/fluxTree/models/tree";
 import {
   CONDITION_TYPE,
   ERROR_TYPES,
@@ -83,19 +87,38 @@ export const STATUS_BUCKETS: StatusBucket[] = BUCKET_DEFINITIONS.map((def) => {
   return { ...def, color, dotClass, textClass };
 });
 
-// Dot color for a single resource condition, derived from its type then reason.
-export const conditionDotClass = (condition: Condition): string => {
+// Semantic tone of a single resource condition, derived from its type then reason.
+export const conditionTone = (condition: Condition): StatusColor => {
   const conditionType = isEnumValue(CONDITION_TYPE, condition.type)
     ? condition.type
     : undefined;
   if (conditionType && SUCCESS_TYPES.includes(conditionType)) {
-    return condition.status ? "bg-success" : "bg-danger";
+    return condition.status ? "success" : "danger";
   }
-  if (conditionType && ERROR_TYPES.includes(conditionType)) return "bg-danger";
+  if (conditionType && ERROR_TYPES.includes(conditionType)) return "danger";
 
-  if (FAILING_REASONS.includes(condition.reason)) return "bg-danger";
-  if (WARNING_REASONS.includes(condition.reason)) return "bg-warning";
-  if (SUCCESS_REASONS.includes(condition.reason)) return "bg-success";
+  if (FAILING_REASONS.includes(condition.reason)) return "danger";
+  if (WARNING_REASONS.includes(condition.reason)) return "warning";
+  if (SUCCESS_REASONS.includes(condition.reason)) return "success";
 
-  return "bg-segment";
+  return "default";
 };
+
+const TONE_DOT_CLASS: Record<StatusColor, string> = {
+  success: "bg-success",
+  danger: "bg-danger",
+  warning: "bg-warning",
+  default: "bg-segment",
+};
+
+export const conditionDotClass = (condition: Condition): string =>
+  TONE_DOT_CLASS[conditionTone(condition)];
+
+// The first failing condition of a resource that is not healthy, if any.
+export const failingCondition = (
+  resource: KubeResource,
+): Condition | undefined =>
+  resource.status === ResourceStatus.FAILED ||
+  resource.status === ResourceStatus.WARNING
+    ? resource.conditions.find((c) => !c.status)
+    : undefined;

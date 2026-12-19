@@ -23,18 +23,29 @@ metadata:
     app: phi
 rules:
   - apiGroups:
-      - "*" # Allow all API groups
+      - "*"
     resources:
-      - "*" # Allow all resources
+      - "*"
     verbs:
       - get
       - watch
       - list
+  # patch is only needed for reconcile/suspend/resume on Flux kinds
+  # (see backend/internal/core/kubernetes/classification.go).
+  - apiGroups:
+      - kustomize.toolkit.fluxcd.io
+      - helm.toolkit.fluxcd.io
+      - source.toolkit.fluxcd.io
+    resources:
+      - kustomizations
+      - helmreleases
+      - helmcharts
+      - helmrepositories
+      - gitrepositories
+      - ocirepositories
+      - buckets
+    verbs:
       - patch
-      # - create
-      # - update
-      # - delete
-      # - deletecollection
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

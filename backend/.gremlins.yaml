@@ -1,0 +1,18 @@
+# Mutation-testing config for gremlins (https://gremlins.dev).
+# Run via `make mutation-be` from the repo root, which scopes the run to the
+# pure-logic packages our property/unit tests cover. Mutating the whole backend
+# (mocks, infra, fx wiring) is slow and noisy, so we target deterministic code.
+#
+# Thresholds are 0 (informational): a run reports efficacy but never fails. Raise
+# threshold-efficacy once a package's tests are trusted to hold a higher bar.
+silent: false
+dry-run: false
+
+# gremlins derives each mutant's timeout from a baseline test run. These suites
+# are sub-second, so the measured baseline is tiny and a low coefficient makes
+# nearly every mutant spuriously TIMED OUT. A high multiplier keeps the absolute
+# timeout sane without slowing real runs (killed mutants finish fast regardless).
+timeout-coefficient: 30
+
+threshold-efficacy: 0
+threshold-mutant-coverage: 0

@@ -9,6 +9,7 @@ import {
 } from "mobx";
 import {
   FluxResource,
+  isRepository,
   PodLog,
   Repository,
   SourceRef,
@@ -26,6 +27,8 @@ import {
 } from "../../trivy/trivy";
 import { TreeNodeDto } from "../models/dtos/treeDto";
 import { buildTree } from "../buildTree";
+
+export const MAX_LOG_LINES = 2000;
 
 class FluxTreeStore {
   // resources: MobX ObservableMap that holds all cached KubeResources by UID.
@@ -68,6 +71,7 @@ class FluxTreeStore {
       syncResources: action,
       setSelectedResource: action,
       appendLog: action,
+      clearLogs: action,
     });
 
     // Coalesce bursty incremental mutations into a single rebuild. MobX's `delay`
@@ -155,10 +159,10 @@ class FluxTreeStore {
     return result.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  get repositories(): Repository[] {
-    const result: Repository[] = [];
+  get repositories(): FluxResource[] {
+    const result: FluxResource[] = [];
     this.resources.forEach((r) => {
-      if (r.fluxRole === "repository") result.push(r as Repository);
+      if (r.fluxRole === "repository") result.push(r as FluxResource);
     });
     return result.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -238,11 +242,10 @@ class FluxTreeStore {
 
   findRepositoryByNameAndKind(name?: string, kind?: string): Repository | null {
     if (!name || !kind) return null;
-    return (
-      this.repositories.find(
-        (repo) => repo.name === name && repo.kind === kind,
-      ) ?? null
+    const repo = this.repositories.find(
+      (r) => r.name === name && r.kind === kind,
     );
+    return repo && isRepository(repo) ? repo : null;
   }
 
   findFluxParents(uid?: string): KubeResource[] {
@@ -263,12 +266,7 @@ class FluxTreeStore {
   }
 
   findRepositoryByRef(ref?: SourceRef): Repository | null {
-    if (!ref) return null;
-    return (
-      this.repositories.find(
-        (repo) => repo.name === ref.name && repo.kind === ref.kind,
-      ) ?? null
-    );
+    return this.findRepositoryByNameAndKind(ref?.name, ref?.kind);
   }
 
   get root(): KubeResource {
@@ -287,7 +285,11 @@ class FluxTreeStore {
     const uid = this.selectedUid;
     if (!uid) return;
     // Replace the array (don't mutate) so the ObservableMap entry change notifies.
-    this.logsByUid.set(uid, [...this.logsFor(uid), log]);
+    this.logsByUid.set(uid, [...this.logsFor(uid), log].slice(-MAX_LOG_LINES));
+  }
+
+  clearLogs(uid: string) {
+    this.logsByUid.delete(uid);
   }
 }
 

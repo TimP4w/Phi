@@ -1,6 +1,7 @@
 dist
 .direnv
 .env
+.claude
 backend/internal/api/http/frontend
 superpowers
 web/tsconfig.app.tsbuildinfo
@@ -9,3 +10,7 @@ web/tsconfig.app.tsbuildinfo
 *.out
 coverage.txt
 coverage.html
+
+# nix build output
+result
+result-*

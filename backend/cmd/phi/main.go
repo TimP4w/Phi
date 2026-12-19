@@ -35,6 +35,11 @@ import (
 	websocket "github.com/timp4w/phi/internal/infrastructure/websockets"
 )
 
+const (
+	apiRequestTimeout = 15 * time.Second
+	mcpMaxBodyBytes   = 1 << 20
+)
+
 type UseCases struct {
 	fx.In
 	WatchLogs         shared.UseCase[kubernetesusecases.WatchLogsUseCaseInput, struct{}]
@@ -186,15 +191,23 @@ func registerAPIRoutes(r *chi.Mux, uc UseCases, realtimeService realtime.Realtim
 	wscontrollers.NewResourceWSController(uc.WatchLogs, realtimeService)
 	wscontrollers.NewMetricsWSController(uc.WatchMetrics, realtimeService)
 
-	// Register routes
-	resourceController.RegisterRoutes(r)
+	// REST only: /ws is hijacked and /mcp holds a long-lived stream, so neither
+	// may sit behind a response deadline.
+	r.Group(func(api chi.Router) {
+		api.Use(apiTimeout)
+		resourceController.RegisterRoutes(api)
+	})
 	realtimeController.RegisterRoutes(r)
 	staticController.RegisterRoutes(r)
 
 	// Swagger documentation
 	r.Handle("/swagger/*", httpSwagger.WrapHandler)
 
-	r.Mount("/mcp", mcpSrv.Handler())
+	r.Mount("/mcp", http.MaxBytesHandler(mcpSrv.Handler(), mcpMaxBodyBytes))
+}
+
+func apiTimeout(next http.Handler) http.Handler {
+	return http.TimeoutHandler(next, apiRequestTimeout, "request timed out")
 }
 
 func registerServerLifecycle(lifecycle fx.Lifecycle, router http.Handler, port string) {
@@ -205,11 +218,11 @@ func registerServerLifecycle(lifecycle fx.Lifecycle, router http.Handler, port s
 	lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			server = &http.Server{
-				Addr:         ":" + port,
-				Handler:      router,
-				ReadTimeout:  15 * time.Second,
-				WriteTimeout: 15 * time.Second,
-				IdleTimeout:  60 * time.Second,
+				Addr:              ":" + port,
+				Handler:           router,
+				ReadHeaderTimeout: 10 * time.Second,
+				ReadTimeout:       15 * time.Second,
+				IdleTimeout:       60 * time.Second,
 			}
 
 			go func() {

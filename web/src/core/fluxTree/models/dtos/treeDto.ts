@@ -199,13 +199,13 @@ export type PodMetadataDto = {
   containers?: ContainerDto[];
 };
 
-type HelmReleaseMetadataDto = {
+export type HelmReleaseMetadataDto = {
   chartName: string;
   chartVersion: string;
   sourceRef: SourceRefDto;
 };
 
-type KustomizationMetadataDto = {
+export type KustomizationMetadataDto = {
   path: string;
   sourceRef: SourceRefDto;
   lastAppliedRevision: string;
@@ -213,12 +213,12 @@ type KustomizationMetadataDto = {
   dependsOn: string[];
 };
 
-type SourceRefDto = {
+export type SourceRefDto = {
   kind: string;
   name: string;
 };
 
-type PersistentVolumeClaimMetadataDto = {
+export type PersistentVolumeClaimMetadataDto = {
   storageClass: string;
   volumeName: string;
   volumeMode: string;
@@ -228,7 +228,7 @@ type PersistentVolumeClaimMetadataDto = {
   requested?: number;
 };
 
-type PersistentVolumeMetadataDto = {
+export type PersistentVolumeMetadataDto = {
   capacity?: number;
   storageClass?: string;
   driver?: string;
@@ -240,7 +240,7 @@ type PersistentVolumeMetadataDto = {
   nfsShare?: string;
 };
 
-type LonghornVolumeMetadataDto = {
+export type LonghornVolumeMetadataDto = {
   state: string;
   robustness: string;
   size: number;
@@ -251,7 +251,7 @@ type LonghornVolumeMetadataDto = {
   accessMode: string;
 };
 
-type LonghornNodeMetadataDto = {
+export type LonghornNodeMetadataDto = {
   ready: boolean;
   schedulable: boolean;
   storageMaximum: number;
@@ -261,7 +261,7 @@ type LonghornNodeMetadataDto = {
   storageDisabled: number;
 };
 
-type NodeMetadataDto = {
+export type NodeMetadataDto = {
   internalIP?: string;
   os?: string;
   architecture?: string;
@@ -273,16 +273,15 @@ type NodeMetadataDto = {
   unschedulable?: boolean;
 };
 
-type DeploymentMetadataDto = {
+export type DeploymentMetadataDto = {
   replicas: number;
   readyReplicas: number;
   updatedReplicas: number;
   availableReplicas: number;
   images: string[];
-
 };
 
-type GitRepositoryMetadataDto = {
+export type GitRepositoryMetadataDto = {
   url: string;
   branch: string;
   tag: string;
@@ -291,7 +290,7 @@ type GitRepositoryMetadataDto = {
   commit: string;
 };
 
-type OCIRepositoryMetadataDto = {
+export type OCIRepositoryMetadataDto = {
   url: string;
   digest: string;
   tag: string;
@@ -299,9 +298,9 @@ type OCIRepositoryMetadataDto = {
   semverFilter: string;
 };
 
-type HelmChartMetadataDto = unknown;
+export type HelmChartMetadataDto = unknown;
 
-type HelmRepositoryMetadataDto = unknown;
+export type HelmRepositoryMetadataDto = unknown;
 
 type FluxMetadataDto = {
   lastHandledReconcileAt?: string;

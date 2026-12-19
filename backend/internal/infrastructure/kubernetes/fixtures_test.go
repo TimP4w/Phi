@@ -42,26 +42,26 @@ func newUnstructuredPod(name, namespace string) *unstructured.Unstructured {
 }
 
 func describePodYAML(name, namespace string) string {
-	return fmt.Sprintf(`object:
-  apiVersion: v1
-  kind: Pod
-  metadata:
-    creationTimestamp: "2025-07-01T19:15:24+02:00"
-    name: %s
-    namespace: %s
-  spec:
-    containers:
-    - name: test-container
+	return fmt.Sprintf(`apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: "2025-07-01T19:15:24+02:00"
+  name: %s
+  namespace: %s
+spec:
+  containers:
+  - name: test-container
 `, name, namespace)
 }
 
 type mockDiscoveryClient struct {
 	*fakeDiscovery.FakeDiscovery
 	preferredResources []*metav1.APIResourceList
+	preferredErr       error
 }
 
 func (m *mockDiscoveryClient) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return m.preferredResources, nil
+	return m.preferredResources, m.preferredErr
 }
 
 func newTestKubeServiceImplWithApis(resList []*metav1.APIResourceList) *KubeServiceImpl {

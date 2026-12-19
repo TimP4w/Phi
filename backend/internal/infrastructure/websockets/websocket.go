@@ -251,20 +251,26 @@ func (wm *WebSocketManagerImpl) SendMessage(message realtime.Message, clientId s
 
 	wm.lock.RLock()
 	ch, exists := wm.clientWriteChans[clientId]
-	wm.lock.RUnlock()
-
 	if !exists {
+		wm.lock.RUnlock()
 		logger.Debug("Client not found")
 		return fmt.Errorf("client with id %s not found", clientId)
 	}
 
+	bufferFull := false
 	select {
 	case ch <- msg:
+	default:
+		bufferFull = true
+	}
+	wm.lock.RUnlock()
+
+	if !bufferFull {
 		logger.WithField("message_type", message.Type).Debug("Message enqueued for client")
 		return nil
-	default:
-		logger.Debug("Client write buffer full, removing client")
-		wm.RemoveClientById(clientId)
-		return fmt.Errorf("client %s write buffer full", clientId)
 	}
+
+	logger.Debug("Client write buffer full, removing client")
+	wm.RemoveClientById(clientId)
+	return fmt.Errorf("client %s write buffer full", clientId)
 }

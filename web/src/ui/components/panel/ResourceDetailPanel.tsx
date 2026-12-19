@@ -51,7 +51,11 @@ import StatusChip from "../status-chip/StatusChip";
 import EventsPanel, { EventFilter } from "../events/EventsPanel";
 import { ContainerRow, InfoTab, StorageRollup } from "./InfoTab";
 import { containerStateColor } from "./containerStatus";
-import { conditionDotClass, statusDotClass } from "../../shared/helpers";
+import {
+  conditionDotClass,
+  failingCondition,
+  statusDotClass,
+} from "../../shared/helpers";
 import { DescribeTab } from "./DescribeTab";
 import { LogsTab } from "./LogsTab";
 import MetricsTab from "./MetricsTab";
@@ -505,20 +509,28 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   }, [uid]);
 
   useEffect(() => {
-    if (!node) return;
+    if (!uid) return;
+    let cancelled = false;
     setDescribeLoading(true);
     setDescribe("");
     describeNodeUseCase
-      .execute(node.uid)
-      .then(setDescribe)
-      .finally(() => setDescribeLoading(false));
-  }, [node, describeNodeUseCase]);
+      .execute(uid)
+      .catch(() => "")
+      .then((yaml) => {
+        if (cancelled) return;
+        setDescribe(yaml);
+        setDescribeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, describeNodeUseCase]);
 
   useEffect(() => {
-    if (node && isPod) {
-      fluxTreeStore.setSelectedResource(node);
-      watchLogsUseCase.execute(node);
-    }
+    if (!node || !isPod) return;
+    fluxTreeStore.setSelectedResource(node);
+    watchLogsUseCase.execute(node);
+    return () => fluxTreeStore.setSelectedResource(null);
   }, [node, isPod, fluxTreeStore, watchLogsUseCase]);
 
   useEffect(() => {
@@ -571,11 +583,7 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
           .filter((d): d is Kustomization => !!d)
       : [];
 
-  const failingCondition =
-    node.status === ResourceStatus.FAILED ||
-    node.status === ResourceStatus.WARNING
-      ? node.conditions.find((c) => !c.status)
-      : undefined;
+  const failing = failingCondition(node);
 
   const applied =
     node instanceof Kustomization
@@ -651,17 +659,17 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
           className="flex-1 overflow-y-auto min-h-0 p-0"
         >
           <div className="p-4 space-y-5">
-            {failingCondition?.message && (
+            {failing?.message && (
               <Alert
                 status={
                   node.status === ResourceStatus.FAILED ? "danger" : "warning"
                 }
               >
                 <Alert.Title>
-                  {failingCondition.reason || "Not ready"}
+                  {failing.reason || "Not ready"}
                 </Alert.Title>
                 <Alert.Description>
-                  {failingCondition.message}
+                  {failing.message}
                 </Alert.Description>
               </Alert>
             )}

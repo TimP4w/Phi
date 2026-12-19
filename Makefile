@@ -29,7 +29,7 @@ run-be:
 
 backend-mocks:
 	@echo "Generating mocks for backend..."
-	cd $(BACKEND_DIR) && mockery --all --recursive --output ./internal/testing/testdata --with-expecter --exported
+	cd $(BACKEND_DIR) && CGO_ENABLED=0 mockery
 
 clean-be:
 	@echo "Cleaning backend..."
@@ -38,15 +38,23 @@ clean-be:
 
 test-be:
 	@echo "Running backend tests..."
-	cd $(BACKEND_DIR) && CGO_ENABLED=0 $(GOTEST) -v ./...
+	cd $(BACKEND_DIR) && CGO_ENABLED=0 $(GOTEST) -tags localdev -v ./...
 
 test-fe:
 	@echo "Running frontend tests..."
 	cd $(FRONTEND_DIR) && yarn test
 
+# Mutation testing over the pure-logic packages (property/unit tested). Requires
+# gremlins on PATH: `go install github.com/go-gremlins/gremlins/cmd/gremlins@latest`.
+# Config lives in backend/.gremlins.yaml. PKGS overrides the scanned packages.
+MUTATION_PKGS ?= ./internal/core/kubernetes/... ./internal/core/metrics/... ./internal/infrastructure/prometheus/...
+mutation-be:
+	@echo "Running backend mutation testing..."
+	cd $(BACKEND_DIR) && CGO_ENABLED=0 gremlins unleash $(MUTATION_PKGS)
+
 test-be-coverage:
 	@echo "Running backend tests with coverage..."
-	cd $(BACKEND_DIR) && CGO_ENABLED=0 $(GOTEST) -v -coverprofile=coverage.out ./...
+	cd $(BACKEND_DIR) && CGO_ENABLED=0 $(GOTEST) -tags localdev -v -coverprofile=coverage.out ./...
 	cd $(BACKEND_DIR) && $(GOCMD) tool cover -html=coverage.out -o coverage.html
 
 deps-be:
@@ -82,4 +90,4 @@ build: deps-be deps-fe build-fe build-be
 test: test-be test-fe
 
 
-.PHONY: build-be run-be clean-be test-be test-fe deps-be deps-fe build-fe clean-fe build clean test swagger
+.PHONY: build-be run-be clean-be test-be test-fe mutation-be deps-be deps-fe build-fe clean-fe build clean test swagger

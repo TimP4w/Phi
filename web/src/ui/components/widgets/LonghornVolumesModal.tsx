@@ -4,26 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { Chip, Input, Modal, ModalBody, ModalHeader } from "@heroui/react";
 import { ExternalLink, Search } from "lucide-react";
 import { LonghornVolume } from "../../../core/fluxTree/models/tree";
+import { robustnessColor } from "../../../core/fluxTree/constants/resources.const";
 import { formatBytes } from "../../shared/format";
 import { ROUTES } from "../../routes/routes.enum";
 
 const ROBUSTNESS = ["healthy", "degraded", "faulted"] as const;
 type Robustness = (typeof ROBUSTNESS)[number];
-
-function robustnessChipColor(
-  robustness: string,
-): "success" | "warning" | "danger" | "default" {
-  switch (robustness) {
-    case "healthy":
-      return "success";
-    case "degraded":
-      return "warning";
-    case "faulted":
-      return "danger";
-    default:
-      return "default";
-  }
-}
 
 type Props = {
   isOpen: boolean;
@@ -132,7 +118,7 @@ const LonghornVolumesModal: React.FC<Props> = observer(
                         key={robustness}
                         size="sm"
                         variant={active ? "primary" : "soft"}
-                        color={robustnessChipColor(robustness)}
+                        color={robustnessColor(robustness)}
                         className="cursor-pointer capitalize"
                         onClick={() => toggleRobustness(robustness)}
                       >
@@ -160,7 +146,7 @@ const LonghornVolumesModal: React.FC<Props> = observer(
                         <div className="flex items-start gap-3 px-4 py-2.5">
                           <Chip
                             size="sm"
-                            color={robustnessChipColor(robustness)}
+                            color={robustnessColor(robustness)}
                             variant="soft"
                             className="flex-shrink-0 capitalize"
                           >

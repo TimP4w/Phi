@@ -1,3 +1,6 @@
 __debug*
 coverage.out
 coverage.html
+
+# rapid persists failing property-test cases here for replay; not for commit.
+testdata/rapid/
