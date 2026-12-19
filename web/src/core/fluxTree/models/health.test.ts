@@ -9,7 +9,7 @@ describe('health', () => {
     [ResourceStatus.SUSPENDED, 'suspended', false],
     [ResourceStatus.WARNING, 'degraded', true],
     [ResourceStatus.FAILED, 'failed', true],
-    [ResourceStatus.UNKNOWN, 'unknown', true],
+    [ResourceStatus.UNKNOWN, 'unknown', false],
   ])('classifies %s as %s', (status, health, unhealthy) => {
     expect(healthOf(status)).toBe(health)
     expect(isUnhealthy(status)).toBe(unhealthy)

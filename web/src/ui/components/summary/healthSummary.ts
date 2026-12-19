@@ -11,12 +11,11 @@ export function summarizeHealth(resources: KubeResource[]) {
   const reconciling = count('progressing')
 
   const tone: HealthTone =
-    failed > 0 ? 'danger' : degraded + unknown + reconciling > 0 ? 'warning' : 'success'
+    failed > 0 ? 'danger' : degraded + reconciling > 0 ? 'warning' : 'success'
   // Empty when nothing needs attention.
   const label = [
     failed > 0 && `${failed} failed`,
     degraded > 0 && `${degraded} degraded`,
-    unknown > 0 && `${unknown} unknown`,
     reconciling > 0 && `${reconciling} reconciling`,
   ]
     .filter(Boolean)
@@ -26,11 +25,9 @@ export function summarizeHealth(resources: KubeResource[]) {
       ? new Set([ResourceStatus.FAILED])
       : degraded > 0
         ? new Set([ResourceStatus.WARNING])
-        : unknown > 0
-          ? new Set([ResourceStatus.UNKNOWN])
-          : reconciling > 0
-            ? new Set([ResourceStatus.PENDING])
-            : undefined
+        : reconciling > 0
+          ? new Set([ResourceStatus.PENDING])
+          : undefined
 
-  return { failed, degraded, reconciling, tone, label, worstStatuses }
+  return { failed, degraded, reconciling, unknown, tone, label, worstStatuses }
 }

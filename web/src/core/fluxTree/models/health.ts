@@ -14,7 +14,7 @@ const HEALTH: Record<ResourceStatus, Health> = {
 /** The single place that decides what a resource status means for its health. */
 export const healthOf = (status: ResourceStatus): Health => HEALTH[status] ?? 'unknown'
 
-const UNHEALTHY: Health[] = ['failed', 'degraded', 'unknown']
+const UNHEALTHY: Health[] = ['failed', 'degraded']
 
-/** Progressing and suspended resources are not ready, but nothing is wrong with them. */
+/** Unknown is not a problem: many kinds (reports, settings, backups) never report a status. */
 export const isUnhealthy = (status: ResourceStatus): boolean => UNHEALTHY.includes(healthOf(status))

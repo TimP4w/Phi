@@ -63,6 +63,9 @@ const ResourceCountWidget: React.FC<ResourceCountWidgetProps> = observer(
     }
 
     const health = summarizeHealth(resources)
+    const ready = resources.length - health.unknown
+    const allGood =
+      health.unknown > 0 ? `${ready} ready · ${health.unknown} without status` : `${ready} ready`
 
     return (
       <div className="space-y-2">
@@ -71,11 +74,7 @@ const ResourceCountWidget: React.FC<ResourceCountWidgetProps> = observer(
             {resources.length} {title}
           </p>
         )}
-        <HealthButton
-          tone={health.tone}
-          label={health.label || `${resources.length} ready`}
-          onClick={modal.open}
-        />
+        <HealthButton tone={health.tone} label={health.label || allGood} onClick={modal.open} />
         <ResourceListModal
           isOpen={modal.isOpen}
           onOpenChange={modal.setOpen}

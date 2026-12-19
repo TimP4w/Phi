@@ -32,7 +32,7 @@ const NodesModal: React.FC<Props> = observer(({ isOpen, onOpenChange, nodes }) =
         <Modal.Container size="lg">
           <Modal.Dialog>
             <Modal.CloseTrigger className="absolute right-3 top-3 z-10" />
-            <ModalHeader className="flex items-center gap-2">
+            <ModalHeader className="flex-row items-center gap-2">
               Cluster Nodes
               <span className="text-sm font-normal text-muted">({nodes.length})</span>
             </ModalHeader>

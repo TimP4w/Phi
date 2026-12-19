@@ -32,7 +32,7 @@ const NodeDetailModal: React.FC<Props> = observer(({ isOpen, onOpenChange, node 
       <Modal.Container size="lg">
         <Modal.Dialog>
           <Modal.CloseTrigger className="absolute right-3 top-3 z-10" />
-          <ModalHeader className="flex items-center gap-2">
+          <ModalHeader className="flex-row items-center gap-2">
             <span className="truncate">{node.name}</span>
             <Chip size="sm" variant="soft" color={node.isReady ? 'success' : 'danger'}>
               {node.isReady ? 'Ready' : 'Not Ready'}

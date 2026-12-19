@@ -66,7 +66,7 @@ function FilterListModal<T>({
       <Modal.Container size="lg">
         <Modal.Dialog className="!max-w-3xl w-full">
           <Modal.CloseTrigger className="absolute right-3 top-3 z-10" />
-          <ModalHeader className="flex items-center gap-2">
+          <ModalHeader className="flex-row items-center gap-2">
             {title}
             <span className="text-sm font-normal text-muted">
               ({items.length}
@@ -78,7 +78,7 @@ function FilterListModal<T>({
               <div className="relative w-full">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" />
                 <Input
-                  className="pl-8"
+                  className="w-full pl-8"
                   placeholder={placeholder}
                   value={query}
                   onChange={(e) => filter.setQuery(e.target.value)}

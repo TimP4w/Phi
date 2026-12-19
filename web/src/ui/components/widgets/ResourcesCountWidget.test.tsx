@@ -47,4 +47,13 @@ describe("ResourceCountWidget", () => {
     await userEvent.click(screen.getByText("Reconciling"));
     expect(screen.getByText("(2 / 4)")).toBeInTheDocument();
   });
+
+  it("does not count resources without a status as ready or as a problem", () => {
+    const root = withChildren(kustomization({ uid: "ks", name: "app" }), [
+      kubeResource({ uid: "p1", kind: "Pod", status: "success" }),
+      kubeResource({ uid: "s1", kind: "Setting", status: "unknown" }),
+    ]);
+    renderWithProviders(<ResourceCountWidget resource={root} />);
+    expect(screen.getByText("1 ready · 1 without status")).toBeInTheDocument();
+  });
 });
