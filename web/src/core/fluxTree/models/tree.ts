@@ -229,6 +229,12 @@ export class Kustomization extends FluxResource {
         )
       : "";
   }
+
+  get hasDrift(): boolean {
+    const applied = this.metadata?.lastAppliedRevision;
+    const attempted = this.metadata?.lastAttemptedRevision;
+    return !!applied && !!attempted && applied !== attempted;
+  }
 }
 
 export class HelmChart extends FluxResource {
@@ -423,6 +429,7 @@ export class Condition {
   lastTransitionTime: Date;
   type: string;
   status: boolean;
+  isUnknown: boolean;
   message: string;
   reason: string;
 
@@ -430,12 +437,15 @@ export class Condition {
     this.lastTransitionTime = new Date(dto.lastTransitionTime);
     this.type = dto.type;
     this.status = dto.status === "True";
+    this.isUnknown = dto.status === "Unknown";
     this.message = dto.message;
     this.reason = dto.reason;
   }
 }
 
 export class PodLog {
+  private static nextId = 0;
+  readonly id = PodLog.nextId++;
   log: string;
   timestamp: Date;
   container: string;

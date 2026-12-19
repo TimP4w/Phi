@@ -30,13 +30,7 @@ import {
   emptyTrivySummary,
   hasFindings,
 } from "../../../core/trivy/trivy";
-
-const SEVERITY_TEXT = {
-  danger: "text-danger",
-  warning: "text-warning",
-  success: "text-success",
-  default: "text-muted",
-};
+import { SEVERITY_TEXT } from "../../shared/severity";
 
 // Compact shield, tiered by the worst severity present:
 //   critical/high → red, big = critical+high, +rest = everything lower
@@ -112,7 +106,7 @@ const App: React.FC<AppProps> = observer(({ node }) => {
       ? (node as Kustomization).metadata?.sourceRef
       : null;
   const repository = sourceRef
-    ? fluxTreeStore.findRepositoryByRef(sourceRef)
+    ? fluxTreeStore.findRepositoryByRef(sourceRef, node.namespace)
     : null;
 
   const isKustomizationOrHelm =
@@ -179,7 +173,7 @@ const App: React.FC<AppProps> = observer(({ node }) => {
         </div>
         {/* Actions — stop propagation so click doesn't navigate */}
         <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-          <ReconcileSuspendButtonGroup resource={node} compact />
+          <ReconcileSuspendButtonGroup resource={node} />
         </div>
       </div>
 

@@ -41,8 +41,6 @@ import {
 import { statusDotClass } from "../../shared/helpers";
 import ReconcileSuspendButtonGroup from "../../components/play-pause/ReconcileSuspendButtonGroup";
 import {
-  Check,
-  ChevronDown,
   List,
   Network,
   PanelRightClose,
@@ -50,6 +48,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import FilterDropdown from "../../components/filter-dropdown/FilterDropdown";
 import StatusChip from "../../components/status-chip/StatusChip";
 import ConnectedGraph from "../../components/connected-graph/ConnectedGraph";
 import { TYPES } from "../../../core/shared/types";
@@ -103,136 +102,10 @@ function hasFluxAppGrandchildren(resource: KubeResource): boolean {
 
 const STATUS_FILTER_OPTIONS: { value: ResourceStatus; label: string }[] = [
   { value: ResourceStatus.FAILED, label: "Failed" },
-  { value: ResourceStatus.WARNING, label: "Warning" },
+  { value: ResourceStatus.WARNING, label: "Degraded" },
   { value: ResourceStatus.PENDING, label: "Pending" },
   { value: ResourceStatus.SUCCESS, label: "Ready" },
 ];
-
-type KindFilterSelectProps = {
-  availableKinds: string[];
-  selectedKinds: string[];
-  onChange: (kinds: string[]) => void;
-};
-
-function KindFilterSelect({
-  availableKinds,
-  selectedKinds,
-  onChange,
-}: KindFilterSelectProps) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-        setSearch("");
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  const filtered = useMemo(
-    () =>
-      availableKinds.filter((k) =>
-        k.toLowerCase().includes(search.toLowerCase()),
-      ),
-    [availableKinds, search],
-  );
-
-  const toggle = (kind: string) =>
-    onChange(
-      selectedKinds.includes(kind)
-        ? selectedKinds.filter((k) => k !== kind)
-        : [...selectedKinds, kind],
-    );
-
-  return (
-    <div ref={containerRef} className="relative flex-shrink-0">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
-          selectedKinds.length > 0
-            ? "bg-surface-tertiary text-foreground"
-            : "text-muted hover:text-foreground hover:bg-surface-secondary"
-        }`}
-      >
-        {selectedKinds.length > 0 ? `${selectedKinds.length} types` : "Type"}
-        <ChevronDown className="w-3 h-3 opacity-60" />
-      </button>
-
-      {open && (
-        <div className="absolute top-full left-0 mt-1.5 z-50 w-52 bg-surface border border-border rounded-lg shadow-xl">
-          <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-border">
-            <input
-              autoFocus
-              type="text"
-              placeholder="Search types…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted"
-            />
-            {search && (
-              <button
-                onClick={() => setSearch("")}
-                className="text-muted hover:text-foreground"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          <div className="max-h-56 overflow-y-auto p-1">
-            {filtered.length === 0 ? (
-              <p className="text-xs text-muted px-2 py-2">No matches</p>
-            ) : (
-              filtered.map((kind) => {
-                const selected = selectedKinds.includes(kind);
-                return (
-                  <button
-                    key={kind}
-                    onClick={() => toggle(kind)}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-surface-secondary text-xs text-left transition-colors"
-                  >
-                    <div
-                      className={`w-3.5 h-3.5 rounded-sm border flex-shrink-0 flex items-center justify-center transition-colors ${
-                        selected ? "bg-accent border-accent" : "border-segment"
-                      }`}
-                    >
-                      {selected && <Check className="w-2.5 h-2.5 text-white" />}
-                    </div>
-                    {kind}
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {selectedKinds.length > 0 && (
-            <div className="border-t border-border p-1">
-              <button
-                onClick={() => {
-                  onChange([]);
-                  setOpen(false);
-                  setSearch("");
-                }}
-                className="w-full text-left text-xs text-muted hover:text-foreground px-2 py-1.5 rounded-md hover:bg-surface-secondary transition-colors"
-              >
-                Clear selection
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const VIEW_OPTIONS: {
   mode: ResourceViewMode;
@@ -410,7 +283,7 @@ const ResourceView: React.FC = observer(() => {
     <div className="h-screen flex flex-col bg-background overflow-hidden">
       <Header>
         {resource instanceof FluxResource && resource.isReconcilable && (
-          <ReconcileSuspendButtonGroup resource={resource} compact />
+          <ReconcileSuspendButtonGroup resource={resource} />
         )}
       </Header>
 
@@ -533,10 +406,12 @@ const ResourceView: React.FC = observer(() => {
                 {availableKinds.length > 0 && (
                   <>
                     <div className="w-px h-4 bg-surface-tertiary mx-0.5 flex-shrink-0" />
-                    <KindFilterSelect
-                      availableKinds={availableKinds}
-                      selectedKinds={kindFilters}
+                    <FilterDropdown
+                      label="Type"
+                      options={availableKinds.map((k) => ({ key: k, label: k }))}
+                      selected={kindFilters}
                       onChange={setKindFilters}
+                      searchable
                     />
                   </>
                 )}

@@ -2,8 +2,10 @@ import { Edge, Node } from "@xyflow/react";
 import { inject, injectable } from "inversify";
 import UseCase from "../../shared/usecase";
 import { FluxTreeStore } from "../../fluxTree/stores/fluxTree.store";
-import ELK, { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk.bundled.js";
-import { KubeResource } from "../../fluxTree/models/tree";
+import ELK from "elkjs/lib/elk.bundled.js";
+import { layoutWithElk } from "../../shared/elkLayout";
+import { NetworkPolicyPeerDto } from "../../fluxTree/models/dtos/treeDto";
+import { KubeResource, walkSubtree } from "../../fluxTree/models/tree";
 import { RESOURCE_TYPE } from "../../fluxTree/constants/resources.const";
 import { NetworkProvider } from "../providers/networkProvider";
 import { TraefikProvider } from "../providers/traefik.provider";
@@ -122,30 +124,7 @@ export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
 
   public execute(input: Input): Promise<Output> {
     const { nodes, edges } = this.buildFocusedGraph(input.nodeId);
-
-    const graph: ElkNode = {
-      id: "root",
-      layoutOptions: this.elkOptions,
-      children: nodes.map((node) => ({
-        ...node,
-        targetPosition: "left",
-        sourcePosition: "right",
-        width: 240,
-        height: 96,
-      })),
-      edges: edges as unknown[] as ElkExtendedEdge[],
-    };
-
-    return this.elk.layout(graph).then((layouted: ElkNode) => {
-      if (!layouted.children) return { nodes: [], edges: [] };
-      return {
-        nodes: layouted.children.map((node) => ({
-          ...node,
-          position: { x: node.x!, y: node.y! },
-        })) as Node<NetworkNodeData>[],
-        edges: (layouted.edges as unknown[] as Edge[]) || [],
-      };
-    });
+    return layoutWithElk(this.elk, this.elkOptions, nodes, edges);
   }
 
   // buildFocusedGraph resolves the traffic chain reachable from the focus resource.
@@ -393,7 +372,7 @@ export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
         .map(([k, v]) => `${k}=${v}`)
         .join(",");
     // matchPods finds live Pods in a namespace whose labels satisfy a selector.
-    const matchPods = (selector: Record<string, string>, namespace: string): KubeResource[] => {
+    const matchPods = (selector: Record<string, string>, namespace?: string): KubeResource[] => {
       const entries = Object.entries(selector);
       const out: KubeResource[] = [];
       resources.forEach((pod) => {
@@ -403,74 +382,55 @@ export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
       });
       return out;
     };
-    // resolvePeers turns a rule's peer list into node ids; an empty list means "anywhere".
-    const resolvePeers = (
-      peers: { podSelector?: Record<string, string>; namespaceSelector?: Record<string, string>; ipBlock?: string }[] | undefined,
-      policyNs: string,
-    ): string[] => {
+    // classifyPeers names the peers a rule allows, as a graph node (key, label, subtitle)
+    // and as text for the popover; an empty list means "anywhere".
+    const classifyPeers = (peers: NetworkPolicyPeerDto[] | undefined, policyNs: string) => {
       if (!peers || peers.length === 0) {
-        return [ensurePeerNode(peerNodeId("anywhere"), "Anywhere", "0.0.0.0/0")];
+        return [{ key: "anywhere", label: "Anywhere", subtitle: "0.0.0.0/0", text: "Anywhere (0.0.0.0/0)" }];
       }
-      const ids: string[] = [];
-      for (const peer of peers) {
+      return peers.flatMap((peer) => {
         if (peer.ipBlock) {
-          ids.push(ensurePeerNode(peerNodeId(`cidr::${peer.ipBlock}`), peer.ipBlock, "CIDR"));
-        } else if (peer.namespaceSelector) {
-          const ns = selectorText(peer.namespaceSelector) || "all namespaces";
-          const pod = peer.podSelector ? ` · ${selectorText(peer.podSelector)}` : "";
-          ids.push(ensurePeerNode(peerNodeId(`ns::${ns}${pod}`), `ns: ${ns}${pod}`, "Namespace selector"));
-        } else if (peer.podSelector) {
-          // Group the selector into one node (not one per pod) to keep gated pods aligned in ELK.
-          const sel = selectorText(peer.podSelector) || "(any pod)";
-          const count = matchPods(peer.podSelector, policyNs).length;
-          const subtitle = count > 0 ? `${count} pod${count === 1 ? "" : "s"}` : "no live pods";
-          ids.push(ensurePeerNode(peerNodeId(`pod::${policyNs}::${sel}`), sel, subtitle));
+          return [{ key: `cidr::${peer.ipBlock}`, label: peer.ipBlock, subtitle: "CIDR", text: peer.ipBlock }];
         }
-      }
-      return ids;
-    };
-    // describePeers is the textual counterpart of resolvePeers, used for the ingress popover.
-    const describePeers = (
-      peers: { podSelector?: Record<string, string>; namespaceSelector?: Record<string, string>; ipBlock?: string }[] | undefined,
-      policyNs: string,
-    ): string[] => {
-      if (!peers || peers.length === 0) return ["Anywhere (0.0.0.0/0)"];
-      const out: string[] = [];
-      for (const peer of peers) {
-        if (peer.ipBlock) {
-          out.push(peer.ipBlock);
-        } else if (peer.namespaceSelector) {
+        if (peer.namespaceSelector) {
           const ns = selectorText(peer.namespaceSelector) || "all namespaces";
           const pod = peer.podSelector ? ` · ${selectorText(peer.podSelector)}` : "";
-          out.push(`ns: ${ns}${pod}`);
-        } else if (peer.podSelector) {
+          const label = `ns: ${ns}${pod}`;
+          return [{ key: `ns::${ns}${pod}`, label, subtitle: "Namespace selector", text: label }];
+        }
+        if (peer.podSelector) {
+          // One node per selector (not per pod) keeps gated pods aligned in ELK.
+          const label = selectorText(peer.podSelector) || "(any pod)";
           const pods = matchPods(peer.podSelector, policyNs);
-          out.push(pods.length > 0 ? pods.map((p) => p.name).join(", ") : `${selectorText(peer.podSelector) || "(any pod)"} (no live pods)`);
+          const key = `pod::${policyNs}::${label}`;
+          if (pods.length === 0) {
+            return [{ key, label, subtitle: "no live pods", text: `${label} (no live pods)` }];
+          }
+          const subtitle = `${pods.length} pod${pods.length === 1 ? "" : "s"}`;
+          return [{ key, label, subtitle, text: pods.map((p) => p.name).join(", ") }];
         }
-      }
-      return out;
+        return [];
+      });
     };
 
     for (const np of networkPolicies) {
       const meta = np.networkPolicyMetadata;
-      const selector = Object.entries(meta?.podSelector ?? {});
-      resources.forEach((pod) => {
-        if (pod.kind !== RESOURCE_TYPE.POD || pod.namespace !== np.namespace) return;
-        if (!selector.every(([k, v]) => pod.labels.get(k) === v)) return;
+      for (const pod of matchPods(meta?.podSelector ?? {}, np.namespace)) {
         policiesByPod.set(pod.uid, [...(policiesByPod.get(pod.uid) ?? []), { uid: np.uid, name: np.name }]);
         for (const rule of meta?.egress ?? []) {
           const label = portsLabel(rule.ports);
-          for (const target of resolvePeers(rule.peers, np.namespace ?? "")) {
+          for (const peer of classifyPeers(rule.peers, np.namespace ?? "")) {
+            const target = ensurePeerNode(peerNodeId(peer.key), peer.label, peer.subtitle);
             if (target === pod.uid) continue;
             policyEdges.push({ source: pod.uid, target, anchor: pod.uid, direction: "egress", label });
           }
         }
         for (const rule of meta?.ingress ?? []) {
           const list = policyIngressByPod.get(pod.uid) ?? [];
-          list.push({ sources: describePeers(rule.peers, np.namespace ?? ""), ports: portsLabel(rule.ports) || undefined });
+          list.push({ sources: classifyPeers(rule.peers, np.namespace ?? "").map((p) => p.text), ports: portsLabel(rule.ports) || undefined });
           policyIngressByPod.set(pod.uid, list);
         }
-      });
+      }
     }
 
     // Scope to the focus: keep only nodes on a path through a seed (its ancestors and descendants).
@@ -604,16 +564,9 @@ export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
     const result = new Set<string>([focusId]);
     const root = this.fluxTreeStore.resources.get(focusId);
     if (!root) return result;
-    const stack: KubeResource[] = [root];
-    while (stack.length > 0) {
-      const node = stack.pop()!;
-      for (const child of node.children ?? []) {
-        if (!result.has(child.uid)) {
-          result.add(child.uid);
-          stack.push(child);
-        }
-      }
-    }
+    walkSubtree(root, (node) => {
+      result.add(node.uid);
+    });
     return result;
   }
 

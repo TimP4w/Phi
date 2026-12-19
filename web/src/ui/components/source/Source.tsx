@@ -30,7 +30,8 @@ const Source: React.FC<SourceProps> = ({ fluxResource: node }: SourceProps) => {
       return;
     }
     const source: Repository | null = fluxTreeStore.findRepositoryByRef(
-      metadata.sourceRef
+      metadata.sourceRef,
+      node.namespace,
     );
     if (!source) {
       return;
@@ -47,13 +48,14 @@ const Source: React.FC<SourceProps> = ({ fluxResource: node }: SourceProps) => {
     );
     const className = "flex items-center gap-2 font-mono text-xs text-white";
 
-    if (!sourceUrl || !hash) {
+    const commitUrl = sourceUrl && hash ? gitCommitUrl(sourceUrl, hash) : undefined;
+    if (!commitUrl) {
       return <span className={className}>{label}</span>;
     }
 
     return (
       <Link
-        href={gitCommitUrl(sourceUrl, hash)}
+        href={commitUrl}
         className={`${className} hover:underline`}
         target="_blank"
         rel="noreferrer"

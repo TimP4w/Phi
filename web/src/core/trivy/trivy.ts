@@ -54,16 +54,6 @@ export function hasFindings(s: TrivySummary): boolean {
   return totalCves(s) + totalOther(s) > 0;
 }
 
-/** Critical + high, the figure surfaced as the primary number. */
-export function criticalHigh(c: SeverityCounts): number {
-  return c.critical + c.high;
-}
-
-/** Everything below high (medium + low + unknown), the secondary number. */
-export function lowerSeverities(c: SeverityCounts): number {
-  return c.medium + c.low + c.unknown;
-}
-
 /** Worst severity present in a bucket, for icon/number coloring. */
 export function worstSeverity(c: SeverityCounts): TrivySeverity | null {
   if (c.critical > 0) return "critical";
@@ -197,27 +187,6 @@ function accumulateSummary(dst: TrivySummary, src: TrivySummary): void {
   accumulate(dst.other, src.other);
   dst.cveReportUids.push(...src.cveReportUids);
   dst.otherReportUids.push(...src.otherReportUids);
-}
-
-/**
- * Sum of findings for a resource and all its descendants, using a precomputed
- * per-target index. Drives both the per-app rollup and the tree-scoped widget.
- */
-export function subtreeSummary(
-  root: KubeResource,
-  index: Map<string, TrivySummary>,
-): TrivySummary {
-  const out = emptyTrivySummary();
-  const visited = new Set<string>();
-  const visit = (node: KubeResource) => {
-    if (visited.has(node.uid)) return;
-    visited.add(node.uid);
-    const s = index.get(node.uid);
-    if (s) accumulateSummary(out, s);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
-  return out;
 }
 
 /**

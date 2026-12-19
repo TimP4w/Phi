@@ -93,4 +93,17 @@ describe("gitCommitUrl", () => {
       "https://github.com/org/repo/commit/abc",
     );
   });
+
+  it("drops the user and SSH port but keeps an HTTPS port", () => {
+    expect(gitCommitUrl("ssh://git@git.example.com:2222/org/repo.git", "abc")).toBe(
+      "https://git.example.com/org/repo/commit/abc",
+    );
+    expect(gitCommitUrl("https://git.example.com:8443/org/repo", "abc")).toBe(
+      "https://git.example.com:8443/org/repo/commit/abc",
+    );
+  });
+
+  it("has no commit page for OCI sources", () => {
+    expect(gitCommitUrl("oci://ghcr.io/org/manifests", "abc")).toBeUndefined();
+  });
 });

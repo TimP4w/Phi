@@ -11,6 +11,7 @@ const SUBSCRIPTION_TYPES = new Set<string>([
   REALTIME_CONST.START_WATCH_METRICS,
   REALTIME_CONST.STOP_WATCH_METRICS,
   REALTIME_CONST.START_WATCH_LOGS,
+  REALTIME_CONST.STOP_WATCH_LOGS,
 ]);
 
 const metricsChannel = (message: Message): string =>
@@ -193,6 +194,9 @@ class WebSocketServiceImpl implements WebSocketService {
         break;
       case REALTIME_CONST.START_WATCH_LOGS:
         this.logsSubscription = message;
+        break;
+      case REALTIME_CONST.STOP_WATCH_LOGS:
+        this.logsSubscription = null;
         break;
     }
   }

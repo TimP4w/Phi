@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { hasActiveResourceFilter, subtreeHasMatch } from "./resourceFilter";
-import { ResourceStatus } from "../../core/fluxTree/models/tree";
+import { collectMatchingSubtrees, hasActiveResourceFilter, ResourceFilter } from "./resourceFilter";
+import { KubeResource, ResourceStatus } from "../../core/fluxTree/models/tree";
 import { kubeResource, withChildren } from "../../test/fixtures";
 
-describe("subtreeHasMatch", () => {
+// Whether the root itself is in the set, i.e. anything in its subtree matches.
+const subtreeHasMatch = (root: KubeResource, filter: ResourceFilter) =>
+  collectMatchingSubtrees(root, filter).has(root.uid);
+
+describe("collectMatchingSubtrees", () => {
   it("matches everything when the filter is empty", () => {
     expect(subtreeHasMatch(kubeResource({}), { statuses: [], kinds: [] })).toBe(true);
   });

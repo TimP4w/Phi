@@ -15,7 +15,7 @@ describe("TreeServiceImpl", () => {
     };
     const http = {
       get: vi.fn().mockResolvedValue([dto]),
-      getYAML: vi.fn(), post: vi.fn(), patch: vi.fn(),
+      getYAML: vi.fn(), patch: vi.fn(),
     } satisfies HttpService;
 
     const events = await new TreeServiceImpl(http).getEvents();

@@ -23,13 +23,7 @@ import {
   summaryWorstSeverity,
   severityColor,
 } from "../../../core/trivy/trivy";
-
-const severityTextClass: Record<string, string> = {
-  danger: "text-danger",
-  warning: "text-warning",
-  success: "text-success",
-  default: "text-muted",
-};
+import { SEVERITY_TEXT } from "../../shared/severity";
 
 type ResourceTreeProps = {
   resource?: KubeResource;
@@ -154,7 +148,7 @@ const ResourceTree: React.FC<ResourceTreeProps> = observer(
             <Tooltip>
               <Tooltip.Trigger>
                 <span
-                  className={`flex items-center gap-0.5 flex-shrink-0 text-xs ${severityTextClass[findingsColor]}`}
+                  className={`flex items-center gap-0.5 flex-shrink-0 text-xs ${SEVERITY_TEXT[findingsColor]}`}
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {totalCves(findings) > 0 && totalCves(findings)}

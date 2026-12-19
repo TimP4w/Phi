@@ -7,7 +7,7 @@ describe("TrivyServiceImpl", () => {
     const findings = { vulnerabilities: [] };
     const http = {
       get: vi.fn().mockResolvedValue(findings),
-      getYAML: vi.fn(), post: vi.fn(), patch: vi.fn(),
+      getYAML: vi.fn(), patch: vi.fn(),
     } satisfies HttpService;
 
     const out = await new TrivyServiceImpl(http).getFindings("report-1");

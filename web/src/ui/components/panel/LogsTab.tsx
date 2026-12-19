@@ -83,9 +83,9 @@ export const LogsTab = observer(() => {
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-4 py-3 space-y-0"
       >
-        {displayedLogs.map((log, i) => (
+        {displayedLogs.map((log) => (
           <div
-            key={`${log.timestamp.getTime()}-${i}`}
+            key={log.id}
             className="flex gap-3 hover:bg-white/5 px-1 py-0.5 rounded group leading-5"
           >
             <span className="text-[#6e7681] flex-shrink-0 tabular-nums select-none">

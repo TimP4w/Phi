@@ -1,5 +1,5 @@
 import { Edge, Node } from "@xyflow/react";
-import ELK, { ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk.bundled.js";
+import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk.bundled.js";
 
 export const ELK_NODE_WIDTH = 240;
 export const ELK_NODE_HEIGHT = 96;

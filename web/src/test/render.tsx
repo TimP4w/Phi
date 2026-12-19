@@ -15,6 +15,7 @@ const USECASE_SYMBOLS = [
   TYPES.SuspendUseCase,
   TYPES.ResumeUseCase,
   TYPES.WatchLogsUseCase,
+  TYPES.StopWatchLogsUseCase,
   TYPES.DescribeNodeUseCase,
   TYPES.FetchEventsUseCase,
   TYPES.LayoutTreeUseCase,

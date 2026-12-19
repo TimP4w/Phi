@@ -148,6 +148,14 @@ describe("WebSocketServiceImpl", () => {
     expect(next.sent.map((s) => JSON.parse(s).message)).toEqual([{ channel: "detail", uid: "u" }]);
   });
 
+  it("does not replay a log watch that was stopped", () => {
+    const { svc, ws } = connected();
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_LOGS, message: "pod-1" });
+    svc.sendMessage({ type: REALTIME_CONST.STOP_WATCH_LOGS, message: "" });
+
+    expect(reconnected(ws).sent).toEqual([]);
+  });
+
   it("disconnect during backoff cancels the pending reconnect", () => {
     const { svc, ws } = connected();
     ws.readyState = MockWebSocket.CLOSED;

@@ -1,6 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { GroupKind } from "../../../core/fluxTree/models/groupKind";
-import { lookupIcon } from "../../../core/fluxTree/registry";
+import { lookupIcon } from "./iconRegistry";
 
 type AppLogoProps = {
   groupKind?: GroupKind;

@@ -53,4 +53,17 @@ describe("FilterDropdown", () => {
     await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Apple" }));
     expect(onChange).toHaveBeenCalledWith(["a"]);
   });
+
+  it("narrows the options by search and clears the selection", async () => {
+    const onChange = vi.fn();
+    render(
+      <FilterDropdown label="Fruit" options={options} selected={["a"]} onChange={onChange} searchable />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Fruit/ }));
+    await userEvent.type(await screen.findByRole("searchbox"), "ban");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Banana" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Apple" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Clear selection"));
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
 });

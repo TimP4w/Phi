@@ -140,10 +140,8 @@ class FluxTreeStore {
     for (const dto of dtos) {
       if (dto.uid) this.resources.set(dto.uid, KubeResource.fromDto(dto));
     }
-    // Drop logs for resources that no longer exist after the resync.
-    for (const uid of this.logsByUid.keys()) {
-      if (!this.resources.has(uid)) this.logsByUid.delete(uid);
-    }
+    // A sync means a new connection, on which the backend re-sends the recent log tail.
+    this.logsByUid.clear();
     // Full resync rebuilds immediately rather than via the debounced reaction.
     this._tree = buildTree(this.resources);
     this.loaded = true;
@@ -231,19 +229,24 @@ class FluxTreeStore {
     return [...uids].sort();
   }
 
-  findKustomizationByName(name?: string): Kustomization | null {
+  findKustomizationByName(name?: string, namespace?: string): Kustomization | null {
     if (!name) return null;
     return (
       (this.applications.find(
-        (app) => app.name === name && app.kind === RESOURCE_TYPE.KUSTOMIZATION,
+        (app) =>
+          app.name === name &&
+          app.kind === RESOURCE_TYPE.KUSTOMIZATION &&
+          app.namespace === namespace,
       ) as Kustomization) ?? null
     );
   }
 
-  findRepositoryByNameAndKind(name?: string, kind?: string): Repository | null {
-    if (!name || !kind) return null;
+  /** Resolves a sourceRef; a ref without a namespace points into its owner's namespace. */
+  findRepositoryByRef(ref?: SourceRef, ownerNamespace?: string): Repository | null {
+    if (!ref?.name || !ref.kind) return null;
+    const namespace = ref.namespace || ownerNamespace;
     const repo = this.repositories.find(
-      (r) => r.name === name && r.kind === kind,
+      (r) => r.name === ref.name && r.kind === ref.kind && r.namespace === namespace,
     );
     return repo && isRepository(repo) ? repo : null;
   }
@@ -263,10 +266,6 @@ class FluxTreeStore {
       current = parent;
     }
     return path;
-  }
-
-  findRepositoryByRef(ref?: SourceRef): Repository | null {
-    return this.findRepositoryByNameAndKind(ref?.name, ref?.kind);
   }
 
   get root(): KubeResource {

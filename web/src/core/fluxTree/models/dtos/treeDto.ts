@@ -175,7 +175,7 @@ export type GatewayMetadataDto = {
 export type ConditionDto = {
   lastTransitionTime: string;
   type: string;
-  status: "True" | "False";
+  status: "True" | "False" | "Unknown";
   message: string;
   reason: string;
 };
@@ -216,6 +216,7 @@ export type KustomizationMetadataDto = {
 export type SourceRefDto = {
   kind: string;
   name: string;
+  namespace?: string;
 };
 
 export type PersistentVolumeClaimMetadataDto = {

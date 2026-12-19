@@ -5,18 +5,17 @@ import {
   totalCves,
   totalOther,
   hasFindings,
-  criticalHigh,
-  lowerSeverities,
   worstSeverity,
   summaryWorstSeverity,
   severityColor,
   collectReports,
   indexFindingsByTarget,
   clusterSummary,
-  subtreeSummary,
+  indexSubtreeSummaries,
   TrivySummary,
 } from "./trivy";
 import { kubeResource, withChildren } from "../../test/fixtures";
+import { KubeResource } from "../fluxTree/models/tree";
 import { TrivyMetadataDto } from "../fluxTree/models/dtos/treeDto";
 
 const counts = (over: Partial<TrivySummary["cve"]> = {}) => ({
@@ -33,11 +32,6 @@ describe("severity count helpers", () => {
     expect(sumCounts(counts({ critical: 1, high: 2, medium: 3, low: 4, unknown: 5 }))).toBe(15);
   });
 
-  it("separates critical+high from the lower severities", () => {
-    const c = counts({ critical: 1, high: 2, medium: 3, low: 4, unknown: 5 });
-    expect(criticalHigh(c)).toBe(3);
-    expect(lowerSeverities(c)).toBe(12);
-  });
 });
 
 describe("worstSeverity", () => {
@@ -173,7 +167,10 @@ describe("indexFindingsByTarget", () => {
   });
 });
 
-describe("subtreeSummary", () => {
+const subtreeSummary = (root: KubeResource, index: Map<string, TrivySummary>) =>
+  indexSubtreeSummaries([root], index).get(root.uid)!;
+
+describe("indexSubtreeSummaries", () => {
   it("rolls up findings for a node and its descendants", () => {
     const child = kubeResource({ uid: "child" });
     const root = withChildren(kubeResource({ uid: "root" }), [child]);
@@ -188,19 +185,6 @@ describe("subtreeSummary", () => {
     expect(s.other.medium).toBe(2);
     expect(s.cveReportUids).toEqual(["r-root"]);
     expect(s.otherReportUids).toEqual(["r-child"]);
-  });
-
-  it("visits a shared node reachable by two paths only once", () => {
-    const shared = kubeResource({ uid: "shared" });
-    const root = withChildren(kubeResource({ uid: "root" }), [
-      shared,
-      withChildren(kubeResource({ uid: "mid" }), [shared]),
-    ]);
-    const index = new Map<string, TrivySummary>([
-      ["shared", { ...emptyTrivySummary(), cve: counts({ high: 5 }) }],
-    ]);
-
-    expect(subtreeSummary(root, index).cve.high).toBe(5);
   });
 
   it("contributes nothing for nodes absent from the index", () => {

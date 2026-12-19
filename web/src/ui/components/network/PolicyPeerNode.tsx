@@ -1,13 +1,13 @@
-import { Handle, NodeProps, Node, Position } from "@xyflow/react";
-import { ShieldCheck, Info } from "lucide-react";
-import { Popover } from "@heroui/react";
-import { NetworkNodeData } from "../../../core/network/usecases/NetworkTopology.usecase";
+import { Handle, NodeProps, Node, Position } from '@xyflow/react'
+import { ShieldCheck, Info } from 'lucide-react'
+import { Popover } from '@heroui/react'
+import { NetworkNodeData } from '../../../core/network/usecases/NetworkTopology.usecase'
 
 // Synthetic node for a NetworkPolicy peer that isn't a concrete pod (CIDR, selector, or "Anywhere").
 function PolicyPeerNode({ data }: NodeProps<Node<NetworkNodeData>>) {
-  const d = data as { label?: string; names?: string[] };
-  const label = d.label ?? "";
-  const subtitle = d.names?.[0] ?? "Policy peer";
+  const d = data as { label?: string; names?: string[] }
+  const label = d.label ?? ''
+  const subtitle = d.names?.[0] ?? 'Policy peer'
   return (
     <div className="relative">
       <Handle type="target" position={Position.Left} />
@@ -19,14 +19,11 @@ function PolicyPeerNode({ data }: NodeProps<Node<NetworkNodeData>>) {
             <p className="text-xs text-muted leading-tight mt-0.5">{subtitle}</p>
           </div>
           <Popover>
-            <Popover.Trigger>
-              <button
-                aria-label="Peer details"
-                
-                className="flex-shrink-0 text-muted hover:text-foreground transition-colors cursor-pointer"
-              >
-                <Info className="w-4 h-4" />
-              </button>
+            <Popover.Trigger
+              aria-label="Peer details"
+              className="flex-shrink-0 text-muted hover:text-foreground transition-colors cursor-pointer"
+            >
+              <Info className="w-4 h-4" />
             </Popover.Trigger>
             <Popover.Content
               placement="top"
@@ -42,7 +39,7 @@ function PolicyPeerNode({ data }: NodeProps<Node<NetworkNodeData>>) {
       </div>
       <Handle type="source" position={Position.Right} />
     </div>
-  );
+  )
 }
 
-export default PolicyPeerNode;
+export default PolicyPeerNode

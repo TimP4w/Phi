@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { FluxTreeStore, MAX_LOG_LINES } from "./fluxTree.store";
-import { ResourceStatus } from "../models/tree";
+import { PodLog, ResourceStatus } from "../models/tree";
 import { makeDto } from "../../../test/fixtures";
 import { FLUX_NAMESPACE } from "../constants/resources.const";
 
@@ -124,6 +124,15 @@ describe("FluxTreeStore", () => {
       expect(logs.at(-1)!.log).toBe(`line-${MAX_LOG_LINES}`);
     });
 
+    it("a resync drops buffered logs, which the backend re-sends", () => {
+      const s = new FluxTreeStore();
+      s.syncResources([makeDto({ uid: "a" })]);
+      s.setSelectedResource(s.findResourceByUid("a")!);
+      s.appendLog(new PodLog("2026-01-01T00:00:00Z", "line", "main"));
+      s.syncResources([makeDto({ uid: "a" })]);
+      expect(s.logsFor("a")).toEqual([]);
+    });
+
     it("clearLogs drops the buffer for a uid only", () => {
       const s = new FluxTreeStore();
       s.syncResources([makeDto({ uid: "a" }), makeDto({ uid: "b" })]);
@@ -170,18 +179,33 @@ describe("FluxTreeStore", () => {
       expect(populated().findKustomizationByName()).toBeNull();
     });
 
-    it("finds a repository by name and kind, or by ref", () => {
+    it("finds a repository by ref", () => {
       const s = populated();
-      expect(s.findRepositoryByNameAndKind("repo", "GitRepository")?.uid).toBe("repo");
-      expect(s.findRepositoryByNameAndKind("repo")).toBeNull();
       expect(s.findRepositoryByRef({ name: "repo", kind: "GitRepository" })?.uid).toBe("repo");
       expect(s.findRepositoryByRef()).toBeNull();
+    });
+
+    it("resolves same-named sources and dependencies by namespace", () => {
+      const s = new FluxTreeStore();
+      const git = { kind: "GitRepository", group: "source.toolkit.fluxcd.io", name: "repo", fluxRole: "repository" } as const;
+      const ks = { kind: "Kustomization", group: "kustomize.toolkit.fluxcd.io", name: "app", fluxRole: "application" } as const;
+      s.syncResources([
+        makeDto({ ...git, uid: "repo-a", namespace: "a" }),
+        makeDto({ ...git, uid: "repo-b", namespace: "b" }),
+        makeDto({ ...ks, uid: "ks-a", namespace: "a" }),
+        makeDto({ ...ks, uid: "ks-b", namespace: "b" }),
+      ]);
+      const ref = { name: "repo", kind: "GitRepository" };
+      expect(s.findRepositoryByRef(ref, "b")?.uid).toBe("repo-b");
+      expect(s.findRepositoryByRef({ ...ref, namespace: "a" }, "b")?.uid).toBe("repo-a");
+      expect(s.findRepositoryByRef(ref, "c")).toBeNull();
+      expect(s.findKustomizationByName("app", "b")?.uid).toBe("ks-b");
     });
 
     it("returns null for repository-role sources without a URL (Bucket, HelmRepository)", () => {
       const s = populated();
       expect(s.findRepositoryByRef({ name: "bucket", kind: "Bucket" })).toBeNull();
-      expect(s.findRepositoryByNameAndKind("charts", "HelmRepository")).toBeNull();
+      expect(s.findRepositoryByRef({ name: "charts", kind: "HelmRepository" })).toBeNull();
     });
   });
 

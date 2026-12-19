@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ResourceDetailPanel from "./ResourceDetailPanel";
 import { renderWithProviders, makeTestContainer } from "../../../test/render";
+import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { MetricsStore } from "../../../core/metrics/stores/metrics.store";
 import { TYPES } from "../../../core/shared/types";
 import { makeDto } from "../../../test/fixtures";
@@ -73,5 +74,26 @@ describe("ResourceDetailPanel", () => {
     c.rebind(TYPES.DescribeNodeUseCase).toConstantValue({ execute: describe });
     renderWithProviders(<ResourceDetailPanel node={podNode()} />, { container: c });
     await waitFor(() => expect(describe).toHaveBeenCalledWith("pod1"));
+  });
+
+  it("keeps the log stream running when the pod is patched, and stops it on leave", () => {
+    const watch = vi.fn().mockResolvedValue(undefined);
+    const stop = vi.fn();
+    const c = makeTestContainer();
+    c.rebind(TYPES.WatchLogsUseCase).toConstantValue({ execute: watch });
+    c.rebind(TYPES.StopWatchLogsUseCase).toConstantValue({ execute: stop });
+    const store = c.get(FluxTreeStore);
+    const patch = (status: "pending" | "failed") => {
+      store.upsertResource(makeDto({ uid: "pod1", kind: "Pod", group: "", name: "web", status }));
+      return store.findResourceByUid("pod1");
+    };
+
+    const { rerender, unmount } = renderWithProviders(<ResourceDetailPanel node={patch("pending")} />, { container: c });
+    rerender(<ResourceDetailPanel node={patch("failed")} />);
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
+import type { ConditionDto } from "../../core/fluxTree/models/dtos/treeDto";
 import { describe, it, expect } from "vitest";
 import {
   colorByStatus,
-  colorByEventStatus,
   statusText,
   statusDotClass,
   statusChipColor,
@@ -30,23 +30,12 @@ describe("colorByStatus", () => {
   });
 });
 
-describe("colorByEventStatus", () => {
-  it("maps Normal to primary and Warning to warning", () => {
-    expect(colorByEventStatus("Normal")).toBe("primary");
-    expect(colorByEventStatus("Warning")).toBe("warning");
-  });
-
-  it("falls back to primary for unexpected values", () => {
-    expect(colorByEventStatus("other" as never)).toBe("primary");
-  });
-});
-
 describe("statusText", () => {
   it("renders human labels including the reconciling alias for warning", () => {
     expect(statusText(ResourceStatus.SUCCESS)).toBe("Ready");
     expect(statusText(ResourceStatus.FAILED)).toBe("Not Ready");
     expect(statusText(ResourceStatus.PENDING)).toBe("Reconciling");
-    expect(statusText(ResourceStatus.WARNING)).toBe("Reconciling");
+    expect(statusText(ResourceStatus.WARNING)).toBe("Degraded");
     expect(statusText(ResourceStatus.SUSPENDED)).toBe("Suspended");
     expect(statusText(ResourceStatus.UNKNOWN)).toBe("Unknown");
   });
@@ -111,6 +100,11 @@ describe("conditionDotClass", () => {
 });
 
 describe("conditionTone", () => {
+  it("shows Ready=Unknown as a warning, not a failure", () => {
+    const unknown = new Condition({ type: "Ready", status: "Unknown", message: "", reason: "Progressing", lastTransitionTime: "2026-01-01T00:00:00Z" });
+    expect(conditionTone(unknown)).toBe("warning");
+  });
+
   it("classifies by type first, then reason, then default", () => {
     expect(conditionTone(cond({ type: "Ready", status: true }))).toBe("success");
     expect(conditionTone(cond({ type: "Ready", status: false }))).toBe("danger");
@@ -121,12 +115,17 @@ describe("conditionTone", () => {
 });
 
 describe("failingCondition", () => {
-  const failing = { type: "Ready", status: "False", message: "boom", reason: "Err", lastTransitionTime: "2026-01-01T00:00:00Z" };
-  const passing = { ...failing, status: "True", message: "fine" };
+  const failing: ConditionDto = { type: "Ready", status: "False", message: "boom", reason: "Err", lastTransitionTime: "2026-01-01T00:00:00Z" };
+  const passing: ConditionDto = { ...failing, status: "True", message: "fine" };
 
   it("returns the first false condition of a failed or warning resource", () => {
     expect(failingCondition(kubeResource({ status: "failed", conditions: [passing, failing] }))?.message).toBe("boom");
     expect(failingCondition(kubeResource({ status: "warning", conditions: [failing] }))?.message).toBe("boom");
+  });
+
+  it("prefers the Ready condition over ones that are healthy when false", () => {
+    const pressure: ConditionDto = { ...failing, type: "MemoryPressure", message: "kubelet has sufficient memory" };
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [pressure, failing] }))?.message).toBe("boom");
   });
 
   it("returns nothing for healthy statuses even with false conditions", () => {
