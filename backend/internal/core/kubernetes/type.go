@@ -395,11 +395,17 @@ type HelmReleaseMetadata struct {
 }
 
 type KustomizationMetadata struct {
-	Path                  string    `json:"path,omitempty"`
-	SourceRef             SourceRef `json:"sourceRef,omitempty"`
-	LastAppliedRevision   string    `json:"lastAppliedRevision,omitempty"`
-	LastAttemptedRevision string    `json:"lastAttemptedRevision,omitempty"`
-	DependsOn             []string  `json:"dependsOn,omitempty"`
+	Path                  string          `json:"path,omitempty"`
+	SourceRef             SourceRef       `json:"sourceRef,omitempty"`
+	LastAppliedRevision   string          `json:"lastAppliedRevision,omitempty"`
+	LastAttemptedRevision string          `json:"lastAttemptedRevision,omitempty"`
+	DependsOn             []DependencyRef `json:"dependsOn,omitempty"`
+}
+
+// DependencyRef points at another Kustomization; Namespace is always set.
+type DependencyRef struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 func (k KustomizationMetadata) clone() KustomizationMetadata {

@@ -28,21 +28,22 @@ type Config struct {
 
 func Load() (Config, error) {
 	logLevel, logLevelErr := parseLogLevel("PHI_LOG_LEVEL")
-	qps, qpsErr := parseInt("PHI_KUBE_QPS", defaultKubeRateLimit)
-	burst, burstErr := parseInt("PHI_KUBE_BURST", defaultKubeRateLimit)
+	qps, qpsErr := parsePositiveInt("PHI_KUBE_QPS", defaultKubeRateLimit)
+	burst, burstErr := parsePositiveInt("PHI_KUBE_BURST", defaultKubeRateLimit)
+	allowedOrigin, originErr := parseOrigin("PHI_ALLOWED_ORIGIN")
 	prometheusURL, prometheusErr := parseHTTPURL("PHI_PROMETHEUS_URL")
 
 	return Config{
 		Dev:            os.Getenv("PHI_DEV") == "true",
 		LogLevel:       logLevel,
-		AllowedOrigin:  strings.TrimRight(os.Getenv("PHI_ALLOWED_ORIGIN"), "/"),
+		AllowedOrigin:  allowedOrigin,
 		KubeConfigPath: os.Getenv("PHI_KUBE_CONFIG_PATH"),
 		KubeQPS:        qps,
 		KubeBurst:      burst,
 		// Only the literal "false" (any case) disables; all other values mean enabled.
 		PrometheusEnabled: !strings.EqualFold(os.Getenv("PHI_PROMETHEUS_ENABLED"), "false"),
 		PrometheusURL:     prometheusURL,
-	}, errors.Join(logLevelErr, qpsErr, burstErr, prometheusErr)
+	}, errors.Join(logLevelErr, originErr, qpsErr, burstErr, prometheusErr)
 }
 
 func parseLogLevel(name string) (logging.LogLevel, error) {
@@ -57,16 +58,31 @@ func parseLogLevel(name string) (logging.LogLevel, error) {
 	return level, nil
 }
 
-func parseInt(name string, fallback int) (int, error) {
+func parsePositiveInt(name string, fallback int) (int, error) {
 	raw := os.Getenv(name)
 	if raw == "" {
 		return fallback, nil
 	}
 	value, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, fmt.Errorf("%s: %q is not a whole number", name, raw)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("%s: %q is not a positive whole number", name, raw)
 	}
 	return value, nil
+}
+
+// parseOrigin accepts "*" or scheme://host[:port], the exact form browsers send.
+func parseOrigin(name string) (string, error) {
+	if os.Getenv(name) == "*" {
+		return "*", nil
+	}
+	origin, err := parseHTTPURL(name)
+	if err != nil {
+		return "", err
+	}
+	if _, hostAndPath, _ := strings.Cut(origin, "://"); strings.ContainsAny(hostAndPath, "/?#@") {
+		return "", fmt.Errorf("%s: must be \"*\" or an origin such as http://localhost:5173", name)
+	}
+	return origin, nil
 }
 
 func parseHTTPURL(name string) (string, error) {

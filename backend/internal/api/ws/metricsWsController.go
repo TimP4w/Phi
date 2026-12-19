@@ -10,9 +10,9 @@ import (
 	shared "github.com/timp4w/phi/internal/core/shared"
 )
 
-// maxSubscriptionUIDs bounds the per-message UID list so a client cannot make
-// every tick fan out an unbounded PromQL matcher.
-const maxSubscriptionUIDs = 500
+// maxSubscriptionUIDs rejects absurd messages; it must stay well above the largest
+// tree the UI can open, because the whole subscription is dropped beyond it.
+const maxSubscriptionUIDs = 10_000
 
 var knownChannels = map[string]bool{
 	metricsusecases.ChannelTree:      true,

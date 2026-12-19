@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -148,7 +149,7 @@ func (k *KubeStoreImpl) removeOwnedResourceRefs(res *Resource) {
 	}
 
 	for _, child := range children {
-		child.ParentIDs = removeUID(child.ParentIDs, res.UID)
+		child.ParentIDs = slices.DeleteFunc(child.ParentIDs, func(id string) bool { return id == res.UID })
 	}
 	if k.isOnlyOwnerOfRef(ref) && len(children) == 0 {
 		delete(k.resourcesRefs, ref)
@@ -303,15 +304,6 @@ func appendUIDIfMissing(uids []string, uid string) []string {
 		}
 	}
 	return append(uids, uid)
-}
-
-func removeUID(uids []string, uid string) []string {
-	for i, existing := range uids {
-		if existing == uid {
-			return append(uids[:i], uids[i+1:]...)
-		}
-	}
-	return uids
 }
 
 func (k *KubeStoreImpl) SetSuspended(uid string, suspended bool) bool {

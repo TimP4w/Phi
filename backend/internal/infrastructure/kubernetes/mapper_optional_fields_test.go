@@ -86,3 +86,18 @@ func TestToEvent_TimestampFallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestToResource_KustomizationDependsOnCarriesNamespace(t *testing.T) {
+	obj := newUnstructuredResource("Kustomization", "kustomize.toolkit.fluxcd.io/v1", "app", "apps")
+	obj.Object["spec"] = map[string]any{"dependsOn": []any{
+		map[string]any{"name": "infra", "namespace": "flux-system"},
+		map[string]any{"name": "db"},
+	}}
+
+	res := NewKubeMapper().ToResource(*obj, "kustomizations")
+
+	assert.Equal(t, []kube.DependencyRef{
+		{Name: "infra", Namespace: "flux-system"},
+		{Name: "db", Namespace: "apps"},
+	}, res.KustomizationMetadata.DependsOn)
+}

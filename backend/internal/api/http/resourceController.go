@@ -69,12 +69,7 @@ func (rc *ResourceController) GetDescribe(w http.ResponseWriter, r *http.Request
 	}
 	yamlData, err := rc.getResourceYAMLUseCase.Execute(r.Context(), kubernetesusecases.GetResourceYAMLInput{ResourceUid: resourceUid})
 	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
-			http.Error(w, "Resource not found", http.StatusNotFound)
-			return
-		}
-		logging.Logger().WithError(err).Error("Could not get resource YAML")
-		http.Error(w, "Could not get resource", http.StatusInternalServerError)
+		writeUseCaseError(w, err, "Resource not found", "Could not get resource")
 		return
 	}
 
@@ -134,6 +129,16 @@ func (rc *ResourceController) PatchResume(w http.ResponseWriter, r *http.Request
 	})
 }
 
+// writeUseCaseError replies 404 or a generic 500; the cause is only logged.
+func writeUseCaseError(w http.ResponseWriter, err error, notFound, failed string) {
+	if errors.Is(err, kube.ErrNotFound) {
+		http.Error(w, notFound, http.StatusNotFound)
+		return
+	}
+	logging.Logger().WithError(err).Error(failed)
+	http.Error(w, failed, http.StatusInternalServerError)
+}
+
 func (rc *ResourceController) handleResourceMutation(w http.ResponseWriter, r *http.Request, action string, execute func(string) error) {
 	uid := chi.URLParam(r, "id")
 	if uid == "" {
@@ -142,12 +147,7 @@ func (rc *ResourceController) handleResourceMutation(w http.ResponseWriter, r *h
 	}
 
 	if err := execute(uid); err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
-			http.Error(w, "Resource not found", http.StatusNotFound)
-			return
-		}
-		logging.Logger().WithError(err).WithField("action", action).Error("Resource mutation failed")
-		http.Error(w, "Could not mutate resource", http.StatusInternalServerError)
+		writeUseCaseError(w, err, "Resource not found", "Could not "+action+" resource")
 		return
 	}
 
@@ -174,12 +174,7 @@ func (rc *ResourceController) GetTrivyFindings(w http.ResponseWriter, r *http.Re
 
 	findings, err := rc.getTrivyFindingsUseCase.Execute(r.Context(), kubernetesusecases.GetTrivyFindingsInput{ResourceUid: reportUid})
 	if err != nil {
-		if errors.Is(err, kube.ErrNotFound) {
-			http.Error(w, "Report not found", http.StatusNotFound)
-			return
-		}
-		logging.Logger().WithError(err).Error("Could not get Trivy findings")
-		http.Error(w, "Could not get Trivy findings", http.StatusInternalServerError)
+		writeUseCaseError(w, err, "Report not found", "Could not get Trivy findings")
 		return
 	}
 

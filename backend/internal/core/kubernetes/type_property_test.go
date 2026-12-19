@@ -1,6 +1,7 @@
 package kubernetes_test
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -61,8 +62,10 @@ func resourceGen() *rapid.Generator[kube.Resource] {
 		}
 		if rapid.Bool().Draw(t, "hasKustomization") {
 			r.KustomizationMetadata = &kube.KustomizationMetadata{
-				Path:      rapid.String().Draw(t, "path"),
-				DependsOn: rapid.SliceOfN(rapid.String(), 0, 3).Draw(t, "dependsOn"),
+				Path: rapid.String().Draw(t, "path"),
+				DependsOn: rapid.SliceOfN(rapid.Custom(func(t *rapid.T) kube.DependencyRef {
+					return kube.DependencyRef{Name: rapid.String().Draw(t, "name"), Namespace: rapid.String().Draw(t, "ns")}
+				}), 0, 3).Draw(t, "dependsOn"),
 			}
 		}
 		return r
@@ -112,7 +115,7 @@ func TestClone_MutationDoesNotAffectOriginal(t *testing.T) {
 		if c.KustomizationMetadata != nil {
 			c.KustomizationMetadata.Path = "mutated"
 			for i := range c.KustomizationMetadata.DependsOn {
-				c.KustomizationMetadata.DependsOn[i] = "mutated"
+				c.KustomizationMetadata.DependsOn[i].Name = "mutated"
 			}
 		}
 
@@ -182,5 +185,5 @@ func kustomizationString(k *kube.KustomizationMetadata) string {
 	if k == nil {
 		return "<nil>"
 	}
-	return k.Path + ";" + joinAny(k.DependsOn)
+	return k.Path + ";" + fmt.Sprint(k.DependsOn)
 }

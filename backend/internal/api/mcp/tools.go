@@ -23,18 +23,9 @@ type mcpTools struct {
 	metricsSvc      metrics.MetricsService
 }
 
-func getStringArg(args map[string]interface{}, key string) string {
-	if v, ok := args[key]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-	}
-	return ""
-}
-
 // requireUID reads the "uid" argument, returning a tool error result when absent.
 func requireUID(req mcplib.CallToolRequest) (string, *mcplib.CallToolResult) {
-	uid := getStringArg(req.GetArguments(), "uid")
+	uid := req.GetString("uid", "")
 	if uid == "" {
 		return "", mcplib.NewToolResultError("uid is required")
 	}
@@ -64,10 +55,9 @@ func writeEvent(sb *strings.Builder, e kube.Event) {
 }
 
 func (t *mcpTools) listResources(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	args := req.GetArguments()
-	nsFilter := getStringArg(args, "namespace")
-	kindFilter := getStringArg(args, "kind")
-	statusFilter := getStringArg(args, "status")
+	nsFilter := req.GetString("namespace", "")
+	kindFilter := req.GetString("kind", "")
+	statusFilter := req.GetString("status", "")
 
 	resources := t.store.GetResources()
 
@@ -217,9 +207,8 @@ func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequ
 }
 
 func (t *mcpTools) getEvents(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	args := req.GetArguments()
-	nsFilter := getStringArg(args, "namespace")
-	uidFilter := getStringArg(args, "uid")
+	nsFilter := req.GetString("namespace", "")
+	uidFilter := req.GetString("uid", "")
 
 	events, err := t.getEventsUC.Execute(ctx, kubernetesusecases.GetEventsInput{})
 	if err != nil {

@@ -69,7 +69,7 @@ func TestCloneIndependence(t *testing.T) {
 			Images: []string{"img:1"},
 		}),
 		KustomizationMetadata: ptr(KustomizationMetadata{
-			DependsOn: []string{"dep1"},
+			DependsOn: []DependencyRef{{Name: "dep1"}},
 		}),
 		PVCMetadata: ptr(PVCMetadata{
 			AccessModes: []string{"ReadWriteOnce"},
@@ -95,7 +95,7 @@ func TestCloneIndependence(t *testing.T) {
 	clone.Conditions[0].Status = "mut"
 	clone.PodMetadata.Containers[0].Name = "mut"
 	clone.DeploymentMetadata.Images[0] = "mut"
-	clone.KustomizationMetadata.DependsOn[0] = "mut"
+	clone.KustomizationMetadata.DependsOn[0].Name = "mut"
 	clone.PVCMetadata.AccessModes[0] = "mut"
 	clone.PVCMetadata.Capacity["storage"] = "mut"
 	clone.PVMetadata.AccessModes[0] = "mut"

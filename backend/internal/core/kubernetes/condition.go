@@ -1,5 +1,7 @@
 package kubernetes
 
+import "encoding/json"
+
 // negativePolarityConditions are healthy when False and failing when True.
 var negativePolarityConditions = map[string]bool{
 	"Stalled":            true,
@@ -9,6 +11,11 @@ var negativePolarityConditions = map[string]bool{
 	"PIDPressure":        true,
 	"NetworkUnavailable": true,
 	"ReplicaFailure":     true,
+	"Unhealthy":          true,
+	"Failed":             true, // Job
+	"FailureTarget":      true, // Job
+	"Suspended":          true, // Job
+	"ScalingLimited":     true, // HorizontalPodAutoscaler
 }
 
 func (c Condition) IsFailing() bool {
@@ -20,4 +27,13 @@ func (c Condition) IsFailing() bool {
 		return false
 	}
 	return c.Status != "True"
+}
+
+// MarshalJSON includes the verdict, so clients need no polarity rules of their own.
+func (c Condition) MarshalJSON() ([]byte, error) {
+	type alias Condition
+	return json.Marshal(struct {
+		alias
+		Failing bool `json:"failing"`
+	}{alias(c), c.IsFailing()})
 }

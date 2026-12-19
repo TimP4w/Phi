@@ -659,9 +659,11 @@ func mapKustomizationData(el *kube.Resource, obj unstructured.Unstructured) {
 	el.Status = mapFluxResourceStatusForCondition(kustomization.Status.Conditions, false)
 	mapFluxMetadata(el, kustomization.GetAnnotations(), kustomization.Status.LastHandledReconcileAt, kustomization.Spec.Suspend, kustomization.Status.Conditions)
 
-	var dependsOnRefs []string
+	var dependsOnRefs []kube.DependencyRef
 	for _, dep := range kustomization.Spec.DependsOn {
-		dependsOnRefs = append(dependsOnRefs, dep.Name)
+		dependsOnRefs = append(dependsOnRefs, kube.DependencyRef{
+			Name: dep.Name, Namespace: cmp.Or(dep.Namespace, el.Namespace),
+		})
 	}
 
 	el.KustomizationMetadata = &kube.KustomizationMetadata{
@@ -1159,18 +1161,18 @@ func appendUnstructuredConditions(el *kube.Resource, obj unstructured.Unstructur
 }
 
 // mapStatusFromGenericConditions derives a status from Ready/Available/Healthy conditions; ("", false) when none.
-func mapStatusFromGenericConditions(conditions []map[string]any) (kube.Status, bool) {
+func mapStatusFromGenericConditions(conditions []kube.Condition) (kube.Status, bool) {
 	for _, cond := range conditions {
-		switch cond["type"] {
+		switch cond.Type {
 		case "Ready", "Available", "Healthy":
 		default:
 			continue
 		}
-		switch cond["status"] {
+		switch cond.Status {
 		case "True":
 			return kube.StatusSuccess, true
 		case "False":
-			if reason, _ := cond["reason"].(string); reason == "DependencyNotReady" {
+			if cond.Reason == "DependencyNotReady" {
 				return kube.StatusPending, true
 			}
 			return kube.StatusFailed, true
@@ -1184,11 +1186,9 @@ func mapStatusFromGenericConditions(conditions []map[string]any) (kube.Status, b
 // mapGenericData assigns a status to kinds with no dedicated mapper, preferring a Ready/Available/Healthy condition.
 func mapGenericData(el *kube.Resource, obj unstructured.Unstructured) {
 	appendUnstructuredConditions(el, obj)
-	if conditions := extractUnstructuredConditions(obj); len(conditions) > 0 {
-		if status, ok := mapStatusFromGenericConditions(conditions); ok {
-			el.Status = status
-			return
-		}
+	if status, ok := mapStatusFromGenericConditions(el.Conditions); ok {
+		el.Status = status
+		return
 	}
 	if el.IsStaticSuccess() {
 		el.Status = kube.StatusSuccess

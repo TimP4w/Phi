@@ -61,3 +61,30 @@ func TestLoad_ReportsEveryInvalidValue(t *testing.T) {
 	}
 	assert.NotContains(t, err.Error(), "s3cret")
 }
+
+func TestLoad_RejectsNonPositiveLimits(t *testing.T) {
+	for _, value := range []string{"0", "-1"} {
+		clearEnv(t)
+		t.Setenv("PHI_KUBE_QPS", value)
+		t.Setenv("PHI_KUBE_BURST", value)
+		_, err := Load()
+		assert.ErrorContains(t, err, "PHI_KUBE_QPS")
+		assert.ErrorContains(t, err, "PHI_KUBE_BURST")
+	}
+}
+
+func TestLoad_AllowedOrigin(t *testing.T) {
+	for _, value := range []string{"*", "http://localhost:5173", "https://phi.example"} {
+		clearEnv(t)
+		t.Setenv("PHI_ALLOWED_ORIGIN", value)
+		cfg, err := Load()
+		assert.NoError(t, err)
+		assert.Equal(t, value, cfg.AllowedOrigin)
+	}
+	for _, value := range []string{"localhost:5173", "http://phi.example/app", "http://phi.example?x=1", "ftp://phi.example"} {
+		clearEnv(t)
+		t.Setenv("PHI_ALLOWED_ORIGIN", value)
+		_, err := Load()
+		assert.ErrorContains(t, err, "PHI_ALLOWED_ORIGIN", value)
+	}
+}

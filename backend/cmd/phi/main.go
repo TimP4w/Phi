@@ -39,6 +39,7 @@ import (
 
 const (
 	apiRequestTimeout = 15 * time.Second
+	writeTimeout      = 30 * time.Second // above apiRequestTimeout, so its reply still gets out
 	mcpMaxBodyBytes   = 1 << 20
 )
 
@@ -207,7 +208,17 @@ func registerAPIRoutes(r *chi.Mux, uc UseCases, realtimeService realtime.Realtim
 	// Swagger documentation
 	r.Handle("/swagger/*", httpSwagger.WrapHandler)
 
-	r.Mount("/mcp", http.MaxBytesHandler(mcpSrv.Handler(), mcpMaxBodyBytes))
+	r.Mount("/mcp", withoutWriteDeadline(http.MaxBytesHandler(mcpSrv.Handler(), mcpMaxBodyBytes)))
+}
+
+// withoutWriteDeadline exempts long-lived streams from the server's WriteTimeout.
+func withoutWriteDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+			logging.Logger().WithError(err).Warn("Could not lift the write deadline")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func apiTimeout(next http.Handler) http.Handler {
@@ -226,6 +237,7 @@ func registerServerLifecycle(lifecycle fx.Lifecycle, router http.Handler, port s
 				Handler:           router,
 				ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout:       15 * time.Second,
+				WriteTimeout:      writeTimeout,
 				IdleTimeout:       60 * time.Second,
 			}
 

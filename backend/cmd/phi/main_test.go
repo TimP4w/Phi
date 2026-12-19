@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -60,4 +64,35 @@ func TestRouter_APIRoutesServeThroughTimeoutHandler(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, "[]", rec.Body.String())
+}
+
+func TestWithoutWriteDeadline_StreamOutlivesServerTimeout(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	slow := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(2 * timeout)
+		_, _ = w.Write([]byte("late"))
+	})
+	get := func(h http.Handler) (string, error) {
+		r := chi.NewRouter()
+		r.Use(middleware.Logger) // wraps the writer, as in production
+		r.Handle("/", h)
+		srv := httptest.NewUnstartedServer(r)
+		srv.Config.WriteTimeout = timeout
+		srv.Start()
+		defer srv.Close()
+		resp, err := http.Get(srv.URL)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		return string(body), err
+	}
+
+	_, err := get(slow)
+	assert.Error(t, err)
+
+	body, err := get(withoutWriteDeadline(slow))
+	assert.NoError(t, err)
+	assert.Equal(t, "late", body)
 }
