@@ -25,9 +25,7 @@ const NodeDetailModal: React.FC<Props> = observer(({ isOpen, onOpenChange, node 
   if (!node) return null
 
   const meta = node.metadata
-  const usage = metricsStore.prometheusActive
-    ? metricsStore.nodeUsage.find((u) => u.node === node.name)
-    : undefined
+  const usage = metricsStore.usageForNode(node.name)
 
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>

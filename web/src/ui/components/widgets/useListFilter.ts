@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** Search text plus toggled chips for a list modal, re-seeded each time the modal opens. */
 export function useListFilter(isOpen: boolean, seed: Iterable<string> = []) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<Set<string>>(() => new Set(seed))
 
-  const seedKey = [...seed].sort().join(',')
+  // Read through a ref: live data can change the seed while the user is filtering.
+  const seedRef = useRef(seed)
+  seedRef.current = seed
   useEffect(() => {
     if (!isOpen) return
     setQuery('')
-    setActive(new Set(seedKey ? seedKey.split(',') : []))
-  }, [isOpen, seedKey])
+    setActive(new Set(seedRef.current))
+  }, [isOpen])
 
   const toggle = (key: string) =>
     setActive((prev) => {

@@ -81,4 +81,13 @@ describe("MetricsStore other appliers", () => {
     s.applyNodes(nodes);
     expect(s.nodeUsage).toBe(nodes);
   });
+
+  it("finds node usage by name only while Prometheus is active", () => {
+    const s = new MetricsStore();
+    s.applyNodes([{ node: "n1", cpu: { used: 1, capacity: 2, percent: 50 }, memory: { used: 1, capacity: 2, percent: 50 } }]);
+    expect(s.usageForNode("n1")).toBeUndefined();
+    s.applyStatus({ name: "prometheus", status: "active" });
+    expect(s.usageForNode("n1")?.cpu.percent).toBe(50);
+    expect(s.usageForNode("n2")).toBeUndefined();
+  });
 });

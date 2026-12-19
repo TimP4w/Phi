@@ -1,7 +1,7 @@
 import {
   HelmRelease,
   Kustomization,
-  Repository,
+  isRepository,
   KubeResource as FluxResource,
 } from "../../../core/fluxTree/models/tree";
 import { useInjection } from "inversify-react";
@@ -29,11 +29,11 @@ const Source: React.FC<SourceProps> = ({ fluxResource: node }: SourceProps) => {
     if (!metadata) {
       return;
     }
-    const source: Repository | null = fluxTreeStore.findRepositoryByRef(
+    const source = fluxTreeStore.findRepositoryByRef(
       metadata.sourceRef,
       node.namespace,
     );
-    if (!source) {
+    if (!source || !isRepository(source)) {
       return;
     }
 

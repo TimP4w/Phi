@@ -128,6 +128,12 @@ describe("failingCondition", () => {
     expect(failingCondition(kubeResource({ status: "failed", conditions: [pressure, failing] }))?.message).toBe("boom");
   });
 
+  it("uses the backend verdict for types that fail when true", () => {
+    const available: ConditionDto = { ...passing, type: "Available", failing: false };
+    const replicaFailure: ConditionDto = { ...passing, type: "ReplicaFailure", message: "quota exceeded", failing: true };
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [available, replicaFailure] }))?.message).toBe("quota exceeded");
+  });
+
   it("returns nothing for healthy statuses even with false conditions", () => {
     expect(failingCondition(kubeResource({ status: "success", conditions: [failing] }))).toBeUndefined();
     expect(failingCondition(kubeResource({ status: "pending", conditions: [failing] }))).toBeUndefined();

@@ -95,7 +95,7 @@ export const conditionTone = (condition: Condition): StatusColor => {
   return "default";
 };
 
-const TONE_DOT_CLASS: Record<StatusColor, string> = {
+export const TONE_DOT_CLASS: Record<StatusColor, string> = {
   success: "bg-success",
   danger: "bg-danger",
   warning: "bg-warning",
@@ -111,7 +111,6 @@ export const failingCondition = (
 ): Condition | undefined => {
   const health = healthOf(resource.status);
   if (health !== "failed" && health !== "degraded") return undefined;
-  const failing = resource.conditions.filter((c) => !c.status);
-  // Other types can be healthy when false, e.g. MemoryPressure on a Node.
+  const failing = resource.conditions.filter((c) => c.failing);
   return failing.find((c) => (SUCCESS_TYPES as string[]).includes(c.type)) ?? failing[0];
 };

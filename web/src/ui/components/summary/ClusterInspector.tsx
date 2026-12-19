@@ -36,8 +36,15 @@ import {
 import { Link } from 'react-router-dom'
 import { SiFlux } from '@icons-pack/react-simple-icons'
 import { ROUTES } from '../../routes/routes.enum'
-import { statusDotClass } from '../../shared/helpers'
-import { SeverityCounts, clusterSummary, totalCves, totalOther } from '../../../core/trivy/trivy'
+import { StatusColor, TONE_DOT_CLASS, statusDotClass } from '../../shared/helpers'
+import {
+  SeverityCounts,
+  clusterSummary,
+  totalCves,
+  totalOther,
+  severityColor,
+  summaryWorstSeverity,
+} from '../../../core/trivy/trivy'
 import { formatBytes, usagePercent } from '../../shared/format'
 import ResourceCountWidget from '../widgets/ResourcesCountWidget'
 import LonghornVolumesModal from '../widgets/LonghornVolumesModal'
@@ -49,6 +56,7 @@ import { computeReconciliation } from './reconciliation'
 import { severityStats } from '../../shared/severity'
 import { healthOf } from '../../../core/fluxTree/models/health'
 import {
+  CERT_EXPIRY_WARNING_DAYS,
   certificateHealth,
   claimHealth,
   countWorkloads,
@@ -59,20 +67,11 @@ import {
 } from '../../../core/fluxTree/clusterHealth'
 import UsageBar from '../metrics/UsageBar'
 
-type Tone = 'default' | 'success' | 'warning' | 'danger'
-
-const DOT: Record<Tone, string> = {
-  default: 'bg-segment',
-  success: 'bg-success',
-  warning: 'bg-warning',
-  danger: 'bg-danger',
-}
-
 /** A collapsible section: dot + icon + title + a right-hand number, expanding to detail. */
 const Section: React.FC<{
   icon: ReactNode
   title: string
-  tone: Tone
+  tone: StatusColor
   summary: ReactNode
   defaultOpen?: boolean
   children: ReactNode
@@ -85,7 +84,7 @@ const Section: React.FC<{
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center gap-2.5 px-4 py-2.5 hover:bg-surface-secondary/50 transition-colors"
       >
-        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${DOT[tone]}`} />
+        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${TONE_DOT_CLASS[tone]}`} />
         <span className="text-muted flex-shrink-0">{icon}</span>
         <span className="text-sm font-medium flex-1 text-left">{title}</span>
         <span className="flex items-center gap-2">{summary}</span>
@@ -214,12 +213,6 @@ const Warn: React.FC<{ children: ReactNode }> = ({ children }) => (
   <span className="text-xs font-medium text-warning">{children}</span>
 )
 
-function severityTone(c: SeverityCounts): Tone {
-  if (c.critical > 0 || c.high > 0) return 'danger'
-  if (c.medium > 0) return 'warning'
-  return 'default'
-}
-
 const avg = (xs: number[]): number | undefined =>
   xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined
 // Flux objects live in the Reconciliation section, so they're excluded from the Resources count.
@@ -287,7 +280,7 @@ const ClusterInspector: React.FC<{
   const fluxControllers = fluxTreeStore.tree.getFluxControllersDeployments()
   const fluxVersion = fluxVersionOf(fluxControllers)
   const fluxDown = fluxControllers.filter((d) => healthOf(d.status) !== 'ready').length
-  const fluxTone: Tone = fluxDown > 0 ? 'danger' : 'success'
+  const fluxTone: StatusColor = fluxDown > 0 ? 'danger' : 'success'
 
   // Resources (workloads). Completed pods are excluded from the denominator.
   const counts = countWorkloads(fluxTreeStore.root, FLUX_KIND_SET)
@@ -305,7 +298,7 @@ const ClusterInspector: React.FC<{
       : podsPending > 0
         ? new Set([ResourceStatus.PENDING])
         : undefined
-  const resourcesTone: Tone =
+  const resourcesTone: StatusColor =
     pods.length > 0
       ? podsBad > 0
         ? 'danger'
@@ -324,7 +317,7 @@ const ClusterInspector: React.FC<{
   const memPct = metricsStore.prometheusActive
     ? avg(metricsStore.nodeUsage.map((u) => u.memory.percent))
     : undefined
-  const nodesTone: Tone =
+  const nodesTone: StatusColor =
     notReadyNodes > 0
       ? 'danger'
       : (cpuPct ?? 0) >= 75 || (memPct ?? 0) >= 75
@@ -340,7 +333,7 @@ const ClusterInspector: React.FC<{
   const showLonghorn = lhVolumes.length > 0 || lhNodes.length > 0
   const showGenericVolumes = pvcs.length > 0 || pvs.length > 0
   const showStorage = showLonghorn || showGenericVolumes
-  const storageTone: Tone =
+  const storageTone: StatusColor =
     faulted > 0 ? 'danger' : degraded > 0 || unboundPVCs > 0 ? 'warning' : 'success'
 
   // Network — TLS + endpoints are the red-capable signals; routing is a number.
@@ -351,7 +344,7 @@ const ClusterInspector: React.FC<{
   )
   const routesTotal = ingresses.length + routes.length
   const showNetwork = routesTotal > 0 || certs.length > 0 || trackedServices.length > 0
-  const networkTone: Tone =
+  const networkTone: StatusColor =
     cert.expired > 0 || brokenServices.length > 0
       ? 'danger'
       : cert.notReady > 0 || cert.expiringSoon > 0
@@ -363,18 +356,13 @@ const ClusterInspector: React.FC<{
     .filter((e) => eventFilter === 'all' || e.type === eventFilter)
     .slice()
     .sort((a, b) => b.lastObserved.getTime() - a.lastObserved.getTime())
-  const eventsTone: Tone = warningEvents > 0 ? 'warning' : 'default'
+  const eventsTone: StatusColor = warningEvents > 0 ? 'warning' : 'default'
 
   const summary = clusterSummary(fluxTreeStore.resources.values())
   const cveCount = totalCves(summary)
   const otherCount = totalOther(summary)
   const showSecurity = cveCount > 0 || otherCount > 0
-  const securityTone: Tone =
-    severityTone(summary.cve) === 'danger' || severityTone(summary.other) === 'danger'
-      ? 'danger'
-      : severityTone(summary.cve) === 'warning' || severityTone(summary.other) === 'warning'
-        ? 'warning'
-        : 'default'
+  const securityTone = severityColor(summaryWorstSeverity(summary))
 
   return (
     <div className="flex flex-col">
@@ -627,7 +615,11 @@ const ClusterInspector: React.FC<{
                 tone={cert.ready === certs.length ? 'text-success' : 'text-warning'}
               />
               {cert.expiringSoon > 0 && (
-                <Stat label="Expiring < 14d" value={cert.expiringSoon} tone="text-warning" />
+                <Stat
+                  label={`Expiring < ${CERT_EXPIRY_WARNING_DAYS}d`}
+                  value={cert.expiringSoon}
+                  tone="text-warning"
+                />
               )}
               {cert.notReady > 0 && (
                 <Stat label="Not ready" value={cert.notReady} tone="text-warning" />

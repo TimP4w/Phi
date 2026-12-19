@@ -10,7 +10,12 @@ import type { GetTrivyFindingsUseCase } from '../../../core/trivy/usecases/getTr
 import { TrivyFindings } from '../../../core/trivy/models/trivyFindings'
 import { FluxTreeStore } from '../../../core/fluxTree/stores/fluxTree.store'
 import { ROUTES } from '../../routes/routes.enum'
-import { TrivySeverity, severityColor } from '../../../core/trivy/trivy'
+import {
+  TrivySeverity,
+  indexUidsByTarget,
+  severityColor,
+  targetKey,
+} from '../../../core/trivy/trivy'
 import FilterListModal from './FilterListModal'
 import { useListFilter } from './useListFilter'
 
@@ -136,10 +141,7 @@ const TrivyFindingsModal: React.FC<Props> = observer(
       setLoading(true)
 
       // Resolve each report's target workload (kind/namespace/name) to a resource UID so findings can deep-link to it; built per fetch since the store's map instance never changes.
-      const targetUidLookup = new Map<string, string>()
-      fluxTreeStore.resources.forEach((r) => {
-        targetUidLookup.set(`${r.kind}/${r.namespace ?? ''}/${r.name}`, r.uid)
-      })
+      const targetUidLookup = indexUidsByTarget(fluxTreeStore.resources.values())
 
       // Fetch reports through a small worker pool. Each request makes the backend do a live apiserver lookup, so firing all of them at once (a cluster can have hundreds of reports) floods and crashes the backend. The pool also stops early once the modal closes.
       ;(async () => {
@@ -154,7 +156,7 @@ const TrivyFindingsModal: React.FC<Props> = observer(
             if (!findings) continue
             const t = findings.target
             const targetUid = targetUidLookup.get(
-              `${t.targetKind ?? ''}/${t.targetNamespace ?? ''}/${t.targetName ?? ''}`,
+              targetKey(t.targetKind, t.targetNamespace, t.targetName),
             )
             findings.items.forEach((item, i) => {
               const row = toRow(findings, item, i, targetUid)

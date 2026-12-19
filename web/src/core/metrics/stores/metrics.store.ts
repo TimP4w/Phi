@@ -65,6 +65,11 @@ class MetricsStore {
     this.nodeUsage = nodes;
   }
 
+  /** Live usage of a node by name; undefined while Prometheus is unavailable. */
+  usageForNode(name: string): NodeUsageDto | undefined {
+    return this.prometheusActive ? this.nodeUsage.find((u) => u.node === name) : undefined;
+  }
+
   /** Latest CPU/memory sample + limits for a resource, or undefined if no data. */
   latestUsage(uid: string): LatestUsage | undefined {
     const usage = this.currentUsage.get(uid);

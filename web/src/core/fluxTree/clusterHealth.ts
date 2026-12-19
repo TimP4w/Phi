@@ -9,7 +9,8 @@ import {
   walkSubtree,
 } from './models/tree'
 
-const CERT_EXPIRY_WARNING_MS = 14 * 24 * 3600 * 1000
+export const CERT_EXPIRY_WARNING_DAYS = 14
+const CERT_EXPIRY_WARNING_MS = CERT_EXPIRY_WARNING_DAYS * 24 * 3600 * 1000
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
 

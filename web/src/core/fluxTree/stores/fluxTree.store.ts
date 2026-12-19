@@ -9,9 +9,7 @@ import {
 } from "mobx";
 import {
   FluxResource,
-  isRepository,
   PodLog,
-  Repository,
   SourceRef,
   Tree,
   KubeResource,
@@ -242,13 +240,14 @@ class FluxTreeStore {
   }
 
   /** Resolves a sourceRef; a ref without a namespace points into its owner's namespace. */
-  findRepositoryByRef(ref?: SourceRef, ownerNamespace?: string): Repository | null {
+  findRepositoryByRef(ref?: SourceRef, ownerNamespace?: string): FluxResource | null {
     if (!ref?.name || !ref.kind) return null;
     const namespace = ref.namespace || ownerNamespace;
-    const repo = this.repositories.find(
-      (r) => r.name === ref.name && r.kind === ref.kind && r.namespace === namespace,
+    return (
+      this.repositories.find(
+        (r) => r.name === ref.name && r.kind === ref.kind && r.namespace === namespace,
+      ) ?? null
     );
-    return repo && isRepository(repo) ? repo : null;
   }
 
   findFluxParents(uid?: string): KubeResource[] {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   NetworkTopologyUseCase,
   INTERNET_NODE_ID,
@@ -10,6 +10,7 @@ import {
 import { FluxTreeStore } from "../../fluxTree/stores/fluxTree.store";
 import { kubeResource } from "../../../test/fixtures";
 import { TreeNodeDto } from "../../fluxTree/models/dtos/treeDto";
+import { makeDto } from "../../../test/fixtures";
 
 describe("dnsMatches", () => {
   it("matches an exact hostname", () => {
@@ -218,5 +219,31 @@ describe("NetworkTopologyUseCase.execute", () => {
       "app",
     );
     expect(edges.some((e) => e.source === INTERNET_NODE_ID && e.target === "svc" && /NodePort/.test(String(e.label)))).toBe(true);
+  });
+
+  it("runs the layout again only when the graph's shape changes", async () => {
+    const store = new FluxTreeStore();
+    const svc = { uid: "svc", kind: "Service", name: "web", namespace: "ns", serviceMetadata: { type: "ClusterIP" } as never };
+    const eps = { uid: "eps", kind: "EndpointSlice", name: "web-a", namespace: "ns" };
+    const pod = { uid: "pod", kind: "Pod", name: "web-0", namespace: "ns", group: "" };
+    const ready = (value: boolean) => ({ serviceName: "web", endpoints: [{ targetUID: "pod", ready: value }] }) as never;
+    const sync = (podStatus: "success" | "failed", isReady: boolean) =>
+      store.syncResources([makeDto(svc), makeDto({ ...eps, endpointSliceMetadata: ready(isReady) }), makeDto({ ...pod, status: podStatus })]);
+    const useCase = new NetworkTopologyUseCase(store);
+    const layout = vi.spyOn(useCase["elk"], "layout");
+
+    sync("success", true);
+    const first = await useCase.execute({ nodeId: "svc" });
+    sync("failed", false);
+    const second = await useCase.execute({ nodeId: "svc" });
+
+    expect(layout).toHaveBeenCalledTimes(1);
+    const podNode = (out: typeof first) => out.nodes.find((n) => n.id === "pod")!;
+    expect(podNode(second).position).toEqual(podNode(first).position);
+    expect((podNode(second).data as { treeNode: { status: string } }).treeNode.status).toBe("failed");
+
+    store.syncResources([makeDto(svc)]);
+    await useCase.execute({ nodeId: "svc" });
+    expect(layout).toHaveBeenCalledTimes(2);
   });
 });

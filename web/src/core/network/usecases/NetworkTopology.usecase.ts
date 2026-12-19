@@ -104,6 +104,7 @@ export const COLOR_UNHEALTHY = "#f5a524"; // heroui warning
 @injectable()
 export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
   private elk = new ELK();
+  private lastLayout?: { shape: string; nodes: Map<string, Node<NetworkNodeData>> };
   private elkOptions = {
     "elk.algorithm": "layered",
     "elk.direction": "RIGHT",
@@ -122,9 +123,19 @@ export class NetworkTopologyUseCase extends UseCase<Input, Promise<Output>> {
     super();
   }
 
-  public execute(input: Input): Promise<Output> {
+  public async execute(input: Input): Promise<Output> {
     const { nodes, edges } = this.buildFocusedGraph(input.nodeId);
-    return layoutWithElk(this.elk, this.elkOptions, nodes, edges);
+    // Most cluster changes leave the graph's shape alone, so only a new shape runs ELK.
+    const shape = JSON.stringify([nodes.map((n) => n.id), edges.map((e) => [e.source, e.target])]);
+    if (this.lastLayout?.shape !== shape) {
+      const layout = await layoutWithElk(this.elk, this.elkOptions, nodes, edges);
+      this.lastLayout = { shape, nodes: new Map(layout.nodes.map((n) => [n.id, n])) };
+    }
+    const placed = this.lastLayout.nodes;
+    return {
+      nodes: nodes.map((n) => ({ ...placed.get(n.id), ...n, position: placed.get(n.id)!.position })),
+      edges,
+    };
   }
 
   // buildFocusedGraph resolves the traffic chain reachable from the focus resource.

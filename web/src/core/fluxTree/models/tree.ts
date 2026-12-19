@@ -430,6 +430,7 @@ export class Condition {
   type: string;
   status: boolean;
   isUnknown: boolean;
+  failing: boolean;
   message: string;
   reason: string;
 
@@ -438,6 +439,7 @@ export class Condition {
     this.type = dto.type;
     this.status = dto.status === "True";
     this.isUnknown = dto.status === "Unknown";
+    this.failing = dto.failing ?? dto.status !== "True";
     this.message = dto.message;
     this.reason = dto.reason;
   }

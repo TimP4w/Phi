@@ -202,10 +202,10 @@ describe("FluxTreeStore", () => {
       expect(s.findKustomizationByName("app", "b")?.uid).toBe("ks-b");
     });
 
-    it("returns null for repository-role sources without a URL (Bucket, HelmRepository)", () => {
+    it("also resolves sources without a commit URL (Bucket, HelmRepository)", () => {
       const s = populated();
-      expect(s.findRepositoryByRef({ name: "bucket", kind: "Bucket" })).toBeNull();
-      expect(s.findRepositoryByRef({ name: "charts", kind: "HelmRepository" })).toBeNull();
+      expect(s.findRepositoryByRef({ name: "bucket", kind: "Bucket" })?.name).toBe("bucket");
+      expect(s.findRepositoryByRef({ name: "charts", kind: "HelmRepository" })?.name).toBe("charts");
     });
   });
 

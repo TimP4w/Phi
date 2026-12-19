@@ -40,9 +40,7 @@ const NodesModal: React.FC<Props> = observer(({ isOpen, onOpenChange, nodes }) =
               <div className="flex flex-col gap-2">
                 {nodes.map((node) => {
                   const meta = node.metadata
-                  const usage = metricsStore.prometheusActive
-                    ? metricsStore.nodeUsage.find((u) => u.node === node.name)
-                    : undefined
+                  const usage = metricsStore.usageForNode(node.name)
                   const osArch = [meta?.os, meta?.architecture].filter(Boolean).join('/')
 
                   return (

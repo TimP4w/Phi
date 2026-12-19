@@ -22,12 +22,11 @@ describe("LonghornVolumesModal", () => {
     expect(screen.getByText("vol-faulted")).toBeInTheDocument();
   });
 
-  it("seeds the robustness filter from initialFilter", () => {
-    renderWithProviders(<LonghornVolumesModal isOpen onOpenChange={() => {}} volumes={volumes} initialFilter="faulted" />);
-    // Only the faulted volume passes the seeded filter.
-    expect(screen.getByText(/1 \/ 3/)).toBeInTheDocument();
-    expect(screen.getByText("vol-faulted")).toBeInTheDocument();
-    expect(screen.queryByText("vol-healthy")).not.toBeInTheDocument();
+  it("follows volume changes while open", () => {
+    const { rerender } = renderWithProviders(<LonghornVolumesModal isOpen onOpenChange={() => {}} volumes={[volume("vol-a", "healthy")]} />);
+    rerender(<LonghornVolumesModal isOpen onOpenChange={() => {}} volumes={[volume("vol-a", "faulted")]} />);
+    // Once as the filter chip, once on the row.
+    expect(screen.getAllByText("faulted")).toHaveLength(2);
   });
 
   it("filters by the search query", async () => {

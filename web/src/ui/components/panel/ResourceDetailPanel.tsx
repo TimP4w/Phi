@@ -23,8 +23,8 @@ import {
   Pod,
   ResourceStatus,
   SourceRef,
+  isRepository,
 } from "../../../core/fluxTree/models/tree";
-import { healthOf } from "../../../core/fluxTree/models/health";
 import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { EventsStore } from "../../../core/fluxTree/stores/events.store";
 import { MetricsStore } from "../../../core/metrics/stores/metrics.store";
@@ -51,6 +51,7 @@ import { collectVolumes, volumeSize } from "../../shared/volumes";
 import { ROUTES } from "../../routes/routes.enum";
 
 import { severityStats } from "../../shared/severity";
+import { summarizeHealth } from "../summary/healthSummary";
 import StatusChip from "../status-chip/StatusChip";
 import EventsPanel, { EventFilter } from "../events/EventsPanel";
 import { ContainerRow, InfoTab, StorageRollup } from "./InfoTab";
@@ -108,16 +109,6 @@ const EmptyState = ({
 );
 
 type Severity = "danger" | "warning" | null;
-
-const worstStatusSeverity = (statuses: ResourceStatus[]): Severity => {
-  let warn = false;
-  for (const s of statuses) {
-    const health = healthOf(s);
-    if (health === "failed") return "danger";
-    if (health === "degraded" || health === "progressing") warn = true;
-  }
-  return warn ? "warning" : null;
-};
 
 const worstContainerSeverity = (containers: Container[]): Severity => {
   let warn = false;
@@ -286,9 +277,8 @@ const kindPills = (node: KubeResource, store: FluxTreeStore): Pill[] => {
       });
     if (m?.path) pills.push({ label: "Path", value: m.path, mono: true });
     if (m?.lastAppliedRevision) {
-      const repoUrl = m.sourceRef
-        ? store.findRepositoryByRef(m.sourceRef, node.namespace)?.getURL()
-        : undefined;
+      const repo = store.findRepositoryByRef(m.sourceRef, node.namespace);
+      const repoUrl = repo && isRepository(repo) ? repo.getURL() : undefined;
       const sha = m.lastAppliedRevision.slice(
         m.lastAppliedRevision.indexOf(":") + 1,
       );
@@ -499,7 +489,7 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   }, [uid]);
 
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || activeTab !== "describe") return;
     let cancelled = false;
     setDescribeLoading(true);
     setDescribe("");
@@ -514,7 +504,7 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
     return () => {
       cancelled = true;
     };
-  }, [uid, describeNodeUseCase]);
+  }, [uid, activeTab, describeNodeUseCase]);
 
   // Keyed on the uid: every patch replaces the node object, and re-running these would
   // restart the streams and drop the log history.
@@ -563,14 +553,15 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   const containers =
     node instanceof Pod ? (node.metadata?.containers ?? []) : [];
   const containerSeverity = worstContainerSeverity(containers);
-  const volumeSeverity = worstStatusSeverity(volumes.map((v) => v.status));
+  const volumeTone = summarizeHealth(volumes).tone;
+  const volumeSeverity = volumeTone === "success" ? null : volumeTone;
 
   const trivySummary = fluxTreeStore.trivySubtreeIndex.get(node.uid) ?? emptyTrivySummary();
   const chain = fluxTreeStore.findFluxParents(node.uid);
   const dependsOn =
     node instanceof Kustomization
       ? (node.metadata?.dependsOn ?? [])
-          .map((name) => fluxTreeStore.findKustomizationByName(name, node.namespace))
+          .map((dep) => fluxTreeStore.findKustomizationByName(dep.name, dep.namespace))
           .filter((d): d is Kustomization => !!d)
       : [];
 

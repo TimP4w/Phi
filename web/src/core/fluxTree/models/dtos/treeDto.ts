@@ -176,6 +176,8 @@ export type ConditionDto = {
   lastTransitionTime: string;
   type: string;
   status: "True" | "False" | "Unknown";
+  // The backend's verdict; knows which types are healthy when false.
+  failing?: boolean;
   message: string;
   reason: string;
 };
@@ -210,7 +212,12 @@ export type KustomizationMetadataDto = {
   sourceRef: SourceRefDto;
   lastAppliedRevision: string;
   lastAttemptedRevision: string;
-  dependsOn: string[];
+  dependsOn: DependencyRefDto[];
+};
+
+export type DependencyRefDto = {
+  name: string;
+  namespace: string;
 };
 
 export type SourceRefDto = {

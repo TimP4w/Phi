@@ -126,8 +126,15 @@ function addReport(target: TrivySummary, report: KubeResource): void {
 
 // Report→target key. Trivy's target labels carry no group, so neither can this
 // key — a tolerable collision risk for the workload kinds Trivy scans.
-function targetKey(kind: string, namespace: string, name: string): string {
+export function targetKey(kind = "", namespace = "", name = ""): string {
   return `${kind}/${namespace}/${name}`;
+}
+
+/** Resource UIDs by the key a report uses to name its target. */
+export function indexUidsByTarget(resources: Iterable<KubeResource>): Map<string, string> {
+  const uids = new Map<string, string>();
+  for (const r of resources) uids.set(targetKey(r.kind, r.namespace, r.name), r.uid);
+  return uids;
 }
 
 /** All Trivy report resources in the store. */
@@ -150,21 +157,12 @@ export function indexFindingsByTarget(
   resources: Iterable<KubeResource>,
 ): Map<string, TrivySummary> {
   const all = [...resources];
-  const lookup = new Map<string, string>();
-  for (const r of all) {
-    lookup.set(targetKey(r.kind, r.namespace ?? "", r.name), r.uid);
-  }
+  const lookup = indexUidsByTarget(all);
 
   const index = new Map<string, TrivySummary>();
   for (const report of collectReports(all)) {
     const m = report.trivyMetadata!;
-    const uid = lookup.get(
-      targetKey(
-        m.targetKind ?? "",
-        m.targetNamespace ?? "",
-        m.targetName ?? "",
-      ),
-    );
+    const uid = lookup.get(targetKey(m.targetKind, m.targetNamespace, m.targetName));
     if (!uid) continue; // dangling target (workload gone / not in store)
     const summary = index.get(uid) ?? emptyTrivySummary();
     addReport(summary, report);
