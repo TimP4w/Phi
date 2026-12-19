@@ -1,19 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
-import TrivyFindingsModal, { severityChipColor, findingLink, toRow } from "./TrivyFindingsModal";
+import TrivyFindingsModal, { findingLink, toRow } from "./TrivyFindingsModal";
 import { renderWithProviders, makeTestContainer } from "../../../test/render";
 import { TYPES } from "../../../core/shared/types";
 import { TrivyFindings } from "../../../core/trivy/models/trivyFindings";
-
-describe("severityChipColor", () => {
-  it("maps severities to chip colours", () => {
-    expect(severityChipColor("CRITICAL")).toBe("danger");
-    expect(severityChipColor("high")).toBe("danger");
-    expect(severityChipColor("Medium")).toBe("warning");
-    expect(severityChipColor("LOW")).toBe("warning");
-    expect(severityChipColor("UNKNOWN")).toBe("default");
-  });
-});
 
 describe("findingLink", () => {
   it("builds an Aqua NVD url for a CVE id", () => {

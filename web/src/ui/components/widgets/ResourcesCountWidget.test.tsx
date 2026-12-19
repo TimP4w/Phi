@@ -20,19 +20,15 @@ describe("ResourceCountWidget", () => {
     expect(container.querySelector(".rounded-lg")).toBeInTheDocument();
   });
 
-  it("counts non-excluded descendants by status in the card", () => {
+  it("summarises non-excluded descendants in the health label", () => {
     renderWithProviders(<ResourceCountWidget resource={subtree()} />);
-    expect(screen.getByText("Total")).toBeInTheDocument();
-    // 4 countable pods (the Kustomization itself is excluded).
-    expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("Not Ready")).toBeInTheDocument();
-    // health label reflects the failure.
-    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
+    expect(screen.getByText(/1 failed · 1 reconciling/)).toBeInTheDocument();
   });
 
-  it("renders the bare layout with a titled heading", () => {
-    renderWithProviders(<ResourceCountWidget resource={subtree()} bare title="Subresources" />);
-    expect(screen.getByText(/Subresources/)).toBeInTheDocument();
+  it("renders a titled heading with the countable total", () => {
+    renderWithProviders(<ResourceCountWidget resource={subtree()} title="Subresources" />);
+    // 4 countable pods (the Kustomization itself is excluded).
+    expect(screen.getByText("4 Subresources")).toBeInTheDocument();
   });
 
   it("opens the modal pre-filtered to the failed tier", async () => {
@@ -40,6 +36,8 @@ describe("ResourceCountWidget", () => {
     await userEvent.click(screen.getByRole("button", { name: /failed/ }));
     // 1 of 4 resources match the default Failed filter (modal header count).
     expect(screen.getByText(/1 \/ 4/)).toBeInTheDocument();
+    expect(screen.getByText("broken")).toBeInTheDocument();
+    expect(screen.queryByText("busy")).not.toBeInTheDocument();
   });
 
   it("widens the modal filter when another status chip is toggled on", async () => {
@@ -48,5 +46,14 @@ describe("ResourceCountWidget", () => {
     // Failed (default) + Reconciling → the failed and pending pods (2 of 4).
     await userEvent.click(screen.getByText("Reconciling"));
     expect(screen.getByText("(2 / 4)")).toBeInTheDocument();
+  });
+
+  it("does not count resources without a status as ready or as a problem", () => {
+    const root = withChildren(kustomization({ uid: "ks", name: "app" }), [
+      kubeResource({ uid: "p1", kind: "Pod", status: "success" }),
+      kubeResource({ uid: "s1", kind: "Setting", status: "unknown" }),
+    ]);
+    renderWithProviders(<ResourceCountWidget resource={root} />);
+    expect(screen.getByText("1 ready · 1 without status")).toBeInTheDocument();
   });
 });

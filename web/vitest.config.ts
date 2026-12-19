@@ -33,7 +33,6 @@ export default defineConfig({
         'src/core/realtime/models/message.ts', // type-only
         'src/core/realtime/constants/realtime.const.ts', // pure constants
         'src/ui/routes/routes.enum.ts', // route path enum
-        'src/ui/shared/icons.ts', // icon constant map
         'src/ui/shared/colors.ts', // colour constant map
       ],
       thresholds: {

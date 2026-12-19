@@ -38,13 +38,14 @@ export function shortRevision(rev: string): string {
   return tail.length > 12 ? tail.slice(0, 12) : tail;
 }
 
-/** Web URL for a commit, derived from a git remote (https or git@ssh form). */
-export function gitCommitUrl(repoUrl: string, sha: string): string {
-  const host = repoUrl
-    .replace(/^https?:\/\//, "")
-    .replace(/^ssh:\/\//, "")
-    .replace(/^git@/, "")
-    .replace(/\.git$/, "")
-    .replace(":", "/");
-  return `https://${host}/commit/${sha}`;
+const HTTP_REMOTE = /^https?:\/\/(?:[^@/]+@)?(.+)$/;
+const SSH_REMOTE = /^ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/;
+const SCP_REMOTE = /^[^@/]+@([^/:]+):(.+)$/;
+
+/** Web URL for a commit, derived from a git remote; undefined for sources without commit pages (OCI). */
+export function gitCommitUrl(repoUrl: string, sha: string): string | undefined {
+  const remote = HTTP_REMOTE.exec(repoUrl) ?? SSH_REMOTE.exec(repoUrl) ?? SCP_REMOTE.exec(repoUrl);
+  if (!remote) return undefined;
+  const path = remote.slice(1).join("/").replace(/\/$/, "").replace(/\.git$/, "");
+  return `https://${path}/commit/${sha}`;
 }

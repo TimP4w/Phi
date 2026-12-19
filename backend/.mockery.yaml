@@ -1,0 +1,21 @@
+template: testify
+dir: "internal/testing/testdata"
+filename: "{{.InterfaceName}}.go"
+pkgname: "mocks"
+structname: "{{.InterfaceName}}"
+packages:
+  github.com/timp4w/phi/internal/core/kubernetes:
+    interfaces:
+      FluxService:
+      KubeService:
+      KubeStore:
+      PatchableResource:
+  github.com/timp4w/phi/internal/core/metrics:
+    interfaces:
+      MetricsService:
+  github.com/timp4w/phi/internal/core/realtime:
+    interfaces:
+      RealtimeService:
+  github.com/timp4w/phi/internal/core/shared:
+    interfaces:
+      UseCase:

@@ -7,15 +7,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
 
 	"github.com/timp4w/phi/internal/core/kubernetes"
 
+	fakeDynamic "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -86,7 +92,7 @@ func TestKubeServiceImplGetResourceYAML(t *testing.T) {
 	unstructuredPod := newUnstructuredPod("test", "test-ns")
 	service := newTestKubeServiceImpl(unstructuredPod)
 
-	yaml, err := service.GetResourceYAML(podResource)
+	yaml, err := service.GetResourceYAML(context.Background(), podResource)
 
 	assert.NoError(t, err)
 	assert.Equal(t, expectedYaml, normalizeYAML(string(yaml)))
@@ -120,7 +126,7 @@ func TestKubeServiceImplGetResourceYAMLRedactsSecret(t *testing.T) {
 		Resource:  "secrets",
 	}
 
-	out, err := service.GetResourceYAML(secretResource)
+	out, err := service.GetResourceYAML(context.Background(), secretResource)
 
 	assert.NoError(t, err)
 	yamlStr := string(out)
@@ -141,10 +147,70 @@ func TestKubeServiceImplGetResourceYAMLResourceNotFound(t *testing.T) {
 
 	podResource := NewPod("test", "default")
 
-	_, err := service.GetResourceYAML(podResource)
+	_, err := service.GetResourceYAML(context.Background(), podResource)
 
 	assert.Error(t, err)
-	assert.Equal(t, err.Error(), "failed to get resource: pods \"test\" not found")
+	assert.ErrorIs(t, err, kubernetes.ErrNotFound)
+	assert.True(t, apierrors.IsNotFound(err))
+}
+
+func TestKubeServiceImplGetResourceYAMLStripsManagedFields(t *testing.T) {
+	pod := newUnstructuredPod("test", "test-ns")
+	pod.Object["metadata"].(map[string]interface{})["managedFields"] = []interface{}{
+		map[string]interface{}{"manager": "kubectl", "operation": "Apply"},
+	}
+	service := newTestKubeServiceImpl(pod)
+
+	out, err := service.GetResourceYAML(context.Background(), NewPod("test", "test-ns"))
+
+	assert.NoError(t, err)
+	assert.NotContains(t, string(out), "managedFields")
+	assert.NotContains(t, string(out), "object:")
+}
+
+func TestScanLogLinesHandlesLinesOver64KiB(t *testing.T) {
+	long := strings.Repeat("x", 70*1024)
+	input := "2025-01-01T00:00:00Z short\n2025-01-01T00:00:01Z " + long + "\n"
+
+	var logs []kubernetes.KubeLog
+	scanLogLines(context.Background(), strings.NewReader(input), "c", func(l kubernetes.KubeLog) {
+		logs = append(logs, l)
+	})
+
+	require.Greater(t, len(logs), 2)
+	assert.Equal(t, "short", logs[0].Message)
+	var joined strings.Builder
+	for _, l := range logs[1:] {
+		joined.WriteString(l.Message)
+	}
+	assert.Equal(t, long, joined.String())
+	for _, l := range logs {
+		assert.Equal(t, "c", l.Container)
+	}
+}
+
+func TestScanLogLinesKeepsTimestampAndCharactersAcrossChunks(t *testing.T) {
+	long := "x" + strings.Repeat("é", 1500)
+	var joined strings.Builder
+	count := 0
+	scanLogLines(context.Background(), strings.NewReader("2025-01-01T00:00:01Z "+long+"\n"), "c", func(l kubernetes.KubeLog) {
+		count++
+		assert.Equal(t, time.Date(2025, 1, 1, 0, 0, 1, 0, time.UTC), l.Timestamp)
+		assert.True(t, utf8.ValidString(l.Message))
+		joined.WriteString(l.Message)
+	})
+	assert.Greater(t, count, 1)
+	assert.Equal(t, long, joined.String())
+}
+
+func TestScanLogLinesStopsWhenContextCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	called := false
+	scanLogLines(ctx, strings.NewReader("2025-01-01T00:00:00Z a\n"), "c", func(kubernetes.KubeLog) { called = true })
+
+	assert.False(t, called)
 }
 
 func TestKubeServiceImplWatchLogs(t *testing.T) {
@@ -159,7 +225,7 @@ func TestKubeServiceImplWatchLogs(t *testing.T) {
 	podResource := NewPod(podName, namespace)
 
 	var logs []kubernetes.KubeLog
-	err := service.WatchLogs(podResource, context.Background(), func(log kubernetes.KubeLog) {
+	err := service.WatchLogs(context.Background(), podResource, func(log kubernetes.KubeLog) {
 		logs = append(logs, log)
 	})
 
@@ -176,7 +242,7 @@ func TestKubeServiceImplWatchLogsResourceNotAPod(t *testing.T) {
 	service := newTestKubeServiceImpl(unstructuredPod)
 
 	var logs []kubernetes.KubeLog
-	err := service.WatchLogs(podResource, context.Background(), func(log kubernetes.KubeLog) {
+	err := service.WatchLogs(context.Background(), podResource, func(log kubernetes.KubeLog) {
 		logs = append(logs, log)
 	})
 
@@ -268,8 +334,8 @@ func endpointsDiscovery(withEndpointSlices bool) []*metav1.APIResourceList {
 		{
 			GroupVersion: "v1",
 			APIResources: []metav1.APIResource{
-				{Name: "pods", SingularName: "pod", Kind: "Pod", Verbs: metav1.Verbs{"list", "watch"}},
-				{Name: "endpoints", SingularName: "endpoints", Kind: "Endpoints", Verbs: metav1.Verbs{"list", "watch"}},
+				{Name: "pods", Kind: "Pod", Verbs: metav1.Verbs{"list", "watch"}},
+				{Name: "endpoints", Kind: "Endpoints", Verbs: metav1.Verbs{"list", "watch"}},
 			},
 		},
 	}
@@ -277,7 +343,7 @@ func endpointsDiscovery(withEndpointSlices bool) []*metav1.APIResourceList {
 		resList = append(resList, &metav1.APIResourceList{
 			GroupVersion: "discovery.k8s.io/v1",
 			APIResources: []metav1.APIResource{
-				{Name: "endpointslices", SingularName: "endpointslice", Kind: "EndpointSlice", Verbs: metav1.Verbs{"list", "watch"}},
+				{Name: "endpointslices", Kind: "EndpointSlice", Verbs: metav1.Verbs{"list", "watch"}},
 			},
 		})
 	}
@@ -315,6 +381,28 @@ func TestDiscoverApisKeepsEndpointsWithoutEndpointSlices(t *testing.T) {
 	assert.Contains(t, names, "pods")
 }
 
+func TestDiscoverApisContinuesWhenSomeGroupsFailDiscovery(t *testing.T) {
+	svc := newTestKubeServiceImplWithApis(endpointsDiscovery(true))
+	svc.discoveryClient.(*mockDiscoveryClient).preferredErr = &discovery.ErrGroupDiscoveryFailed{
+		Groups: map[schema.GroupVersion]error{{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("service unavailable")},
+	}
+
+	apis, err := svc.DiscoverApis()
+
+	assert.NoError(t, err)
+	assert.Contains(t, discoveredNames(apis), "pods")
+}
+
+func TestDiscoverApisFailsOnNonPartialError(t *testing.T) {
+	svc := newTestKubeServiceImplWithApis(endpointsDiscovery(true))
+	svc.discoveryClient.(*mockDiscoveryClient).preferredErr = errors.New("connection refused")
+
+	apis, err := svc.DiscoverApis()
+
+	assert.Error(t, err)
+	assert.Nil(t, apis)
+}
+
 func TestGetEventsErrorReturnsEmptyList(t *testing.T) {
 	svc := newTestKubeServiceImpl()
 	fakeClientset, ok := svc.clientSet.(*k8sfake.Clientset)
@@ -326,7 +414,7 @@ func TestGetEventsErrorReturnsEmptyList(t *testing.T) {
 		return true, nil, errors.New("some error")
 	})
 
-	events, err := svc.GetEvents()
+	events, err := svc.GetEvents(context.Background())
 	assert.Error(t, err)
 	assert.Empty(t, events)
 }
@@ -357,7 +445,7 @@ func TestGetEventsEventsExistReturnsMapped(t *testing.T) {
 	_, err := fakeClientset.CoreV1().Events("bar").Create(context.Background(), fakeKubeEvent, metav1.CreateOptions{})
 	assert.NoError(t, err)
 
-	events, err := svc.GetEvents()
+	events, err := svc.GetEvents(context.Background())
 
 	assert.NoError(t, err)
 	if assert.Len(t, events, 1) {
@@ -366,5 +454,113 @@ func TestGetEventsEventsExistReturnsMapped(t *testing.T) {
 		assert.Equal(t, "test message", events[0].Message)
 		assert.Equal(t, "test reason", events[0].Reason)
 		assert.Equal(t, "Normal", events[0].Type)
+	}
+}
+
+func TestStripSecretDataRemovesPayload(t *testing.T) {
+	secret := newUnstructuredResource("Secret", "v1", "s", "ns")
+	secret.Object["data"] = map[string]interface{}{"k": "dg=="}
+	secret.Object["stringData"] = map[string]interface{}{"k": "v"}
+
+	out, err := stripSecretData(secret)
+
+	assert.NoError(t, err)
+	obj := out.(*unstructured.Unstructured).Object
+	assert.NotContains(t, obj, "data")
+	assert.NotContains(t, obj, "stringData")
+	assert.Equal(t, "s", secret.GetName())
+}
+
+func TestStripSecretDataIgnoresOtherTypes(t *testing.T) {
+	out, err := stripSecretData("not-unstructured")
+	assert.NoError(t, err)
+	assert.Equal(t, "not-unstructured", out)
+}
+
+func TestWatchResourcesCachesSecretsWithoutData(t *testing.T) {
+	secret := newUnstructuredResource("Secret", "v1", "db", "ns")
+	secret.Object["data"] = map[string]interface{}{"password": "c3VwZXI="}
+	service := newTestKubeServiceImpl(secret)
+
+	addCh := make(chan kubernetes.Resource, 8)
+	noop := func(kubernetes.Resource) {}
+	service.WatchResources(
+		[]kubernetes.ApiResource{{Name: "secrets", Version: "v1", Kind: "Secret"}},
+		func(r kubernetes.Resource) { addCh <- r }, func(_, _ kubernetes.Resource) {}, noop,
+	)
+
+	select {
+	case r := <-addCh:
+		assert.Equal(t, "db", r.Name)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for secret add event")
+	}
+
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+	cached := service.factory.ForResource(gvr).Informer().GetStore().List()
+	require.Len(t, cached, 1)
+	assert.NotContains(t, cached[0].(*unstructured.Unstructured).Object, "data")
+}
+
+func TestWatchEventsDeliversExistingAndNewEvents(t *testing.T) {
+	newEvent := func(name string) *corev1.Event {
+		return &corev1.Event{
+			ObjectMeta:     metav1.ObjectMeta{Name: name, Namespace: "ns"},
+			InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: name + "-pod", Namespace: "ns"},
+			Reason:         "Started",
+			Type:           "Normal",
+		}
+	}
+	service := newTestKubeServiceImpl()
+	_, err := service.clientSet.CoreV1().Events("ns").Create(context.Background(), newEvent("existing"), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	eventCh := make(chan kubernetes.Event, 8)
+	service.WatchEvents(func(e *kubernetes.Event) { eventCh <- *e })
+	defer close(service.informersChannels[eventsInformerKey])
+
+	select {
+	case e := <-eventCh:
+		assert.Equal(t, "existing-pod", e.Name)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for existing event")
+	}
+
+	_, err = service.clientSet.CoreV1().Events("ns").Create(context.Background(), newEvent("fresh"), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	select {
+	case e := <-eventCh:
+		assert.Equal(t, "fresh-pod", e.Name)
+		assert.Equal(t, "Started", e.Reason)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for new event")
+	}
+
+	// A second call must not start a duplicate informer.
+	service.WatchEvents(func(e *kubernetes.Event) { t.Errorf("unexpected duplicate delivery: %s", e.Name) })
+	time.Sleep(100 * time.Millisecond)
+}
+
+func TestWatchResources_ForbiddenTypeDoesNotBlockStartup(t *testing.T) {
+	service := newTestKubeServiceImpl()
+	service.dynamicClient.(*fakeDynamic.FakeDynamicClient).PrependReactor("list", "configmaps",
+		func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", nil)
+		})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		service.WatchResources(
+			[]kubernetes.ApiResource{{Version: "v1", Name: "configmaps", Kind: "ConfigMap"}},
+			func(kubernetes.Resource) {}, func(_, _ kubernetes.Resource) {}, func(kubernetes.Resource) {},
+		)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("startup is waiting for a resource type Phi may not list")
 	}
 }

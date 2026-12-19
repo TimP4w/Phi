@@ -9,8 +9,10 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { observer } from "mobx-react-lite";
 import { useInjection } from "inversify-react";
 import { KubeResource } from "../../../core/fluxTree/models/tree";
+import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import {
   NetworkNodeData,
   NetworkTopologyUseCase,
@@ -55,14 +57,13 @@ export function forwardClosure(
   return { nodes: nodeSet, edges: edgeSet };
 }
 
-const NetworkGraph: React.FC<NetworkGraphProps> = ({
-  rootResource,
-  onResourceClick,
-  treeSize,
-}) => {
+const NetworkGraph: React.FC<NetworkGraphProps> = observer(
+  ({ rootResource, onResourceClick, treeSize }) => {
   const networkUseCase = useInjection<NetworkTopologyUseCase>(
     TYPES.NetworkTopologyUseCase,
   );
+  // Observed so status-only patches (a rebuilt tree of the same size) re-resolve edge health.
+  const tree = useInjection(FluxTreeStore).tree;
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<NetworkNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -112,7 +113,7 @@ const NetworkGraph: React.FC<NetworkGraphProps> = ({
       cancelled = true;
       if (fitTimeout) clearTimeout(fitTimeout);
     };
-  }, [rootResource?.uid, treeSize, networkUseCase, setNodes, setEdges, fitView]);
+  }, [rootResource?.uid, treeSize, tree, networkUseCase, setNodes, setEdges, fitView]);
 
   // Forward path highlight: dim everything not downstream of the selected node.
   const highlight = useMemo(
@@ -163,6 +164,7 @@ const NetworkGraph: React.FC<NetworkGraphProps> = ({
       <Controls />
     </ReactFlow>
   );
-};
+  },
+);
 
 export default NetworkGraph;

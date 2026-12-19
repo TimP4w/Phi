@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 /*
@@ -22,17 +23,26 @@ limitations under the License.
 Original version: https://github.com/gimlet-io/capacitor/blob/12b1b8d48edbda8f0b71a7442163352064fe793c/pkg/logs/logs.go
 */
 
-// chunks splits a string into chunks of a specified size.
+// chunks splits str into pieces of at most size bytes without cutting a UTF-8 character.
 func chunks(str string, size int) []string {
-	if len(str) <= size {
-		return []string{str}
+	var out []string
+	for len(str) > size {
+		cut := size
+		for cut > 0 && !utf8.RuneStart(str[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			cut = size // not valid UTF-8
+		}
+		out = append(out, str[:cut])
+		str = str[cut:]
 	}
-	return append([]string{string(str[0:size])}, chunks(str[size:], size)...)
+	return append(out, str)
 }
 
-// parseMessage parses a log message chunk into a timestamp and the actual message.
-func parseMessage(chunk string) (time.Time, string) {
-	parts := strings.SplitN(chunk, " ", 2)
+// parseMessage splits a raw log line into a timestamp and the actual message.
+func parseMessage(line string) (time.Time, string) {
+	parts := strings.SplitN(line, " ", 2)
 
 	if len(parts) != 2 {
 		return time.Time{}, parts[0]
@@ -40,7 +50,7 @@ func parseMessage(chunk string) (time.Time, string) {
 
 	timestamp, err := time.Parse(time.RFC3339Nano, parts[0])
 	if err != nil {
-		return time.Time{}, chunk
+		return time.Time{}, line
 	}
 	return timestamp, parts[1]
 }

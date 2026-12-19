@@ -1,5 +1,7 @@
 package shared
 
+import "context"
+
 type UseCase[I any, O any] interface {
-	Execute(I) (O, error)
+	Execute(context.Context, I) (O, error)
 }

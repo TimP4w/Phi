@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/realtime"
@@ -29,7 +30,7 @@ func NewWatchEventsUseCase(
 	}
 }
 
-func (uc *WatchEventsUseCase) Execute(in WatchEventsInput) (struct{}, error) {
+func (uc *WatchEventsUseCase) Execute(_ context.Context, in WatchEventsInput) (struct{}, error) {
 	uc.logger.Info("Starting events watcher use case")
 	uc.kubeService.WatchEvents(uc.onEvent)
 	return struct{}{}, nil

@@ -3,9 +3,6 @@ import { KubeEvent } from '../models/kubeEvent';
 
 class EventsStore {
   events: KubeEvent[] = [];
-  isPanelOpen = false;
-  hasNewEvents = false;
-  hasNewWarnings = false;
 
   constructor() {
     makeAutoObservable(this);
@@ -13,14 +10,6 @@ class EventsStore {
 
   setEvents(events: KubeEvent[]) {
     this.events = events;
-  }
-
-  togglePanel() {
-    this.isPanelOpen = !this.isPanelOpen;
-    if (this.isPanelOpen) {
-      this.hasNewEvents = false;
-      this.hasNewWarnings = false;
-    }
   }
 
   addEvent(event: KubeEvent) {
@@ -33,12 +22,6 @@ class EventsStore {
       events.push(event);
     }
     this.setEvents(events);
-    if (!this.isPanelOpen) {
-      this.hasNewEvents = true;
-      if (event.type === 'Warning') {
-        this.hasNewWarnings = true;
-      }
-    }
   }
 
   eventsForResource(resourceUID: string): KubeEvent[] {
@@ -54,11 +37,6 @@ class EventsStore {
 
   warningCountForResource(resourceUID: string): number {
     return this.eventsForResource(resourceUID).filter(e => e.type === "Warning").length;
-  }
-
-  clearEventsHint() {
-    this.hasNewEvents = false;
-    this.hasNewWarnings = false;
   }
 }
 

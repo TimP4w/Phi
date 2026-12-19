@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js (>=18)
+- Node.js (22.13+)
 - Yarn
 
 ## Getting Started
@@ -38,6 +38,8 @@ VITE_URL=http://localhost:8080
 VITE_WS=ws://localhost:8080/ws
 ```
 
+The backend must allow this origin; see [Run locally](../backend/README.md#4-run-locally).
+
 ### 5. Run the development server
 
 ```sh
@@ -64,9 +66,12 @@ yarn lint
   - `core/` — Core application logic, organized by domain:
     - `fluxTree/` — Flux tree models, services, and use cases
     - `http/` — HTTP services
+    - `metrics/` — Prometheus usage data
+    - `network/` — Network topology graph
     - `realtime/` — Real-time models and services
     - `resource/` — Resource-related logic
     - `shared/` — Shared utilities and types
+    - `trivy/` — Trivy security findings
     - `utils/` — General-purpose utility functions
   - `infrastructure/` — Backend integration utilities
   - `ui/` — UI components and views
@@ -81,5 +86,3 @@ yarn lint
 - `vite.config.ts` — Vite configuration
 - `tsconfig*.json` — TypeScript configuration
 - `eslint.config.js` — ESLint configuration
-- `tailwind.config.js` — Tailwind CSS configuration
-- `postcss.config.js` — PostCSS configuration

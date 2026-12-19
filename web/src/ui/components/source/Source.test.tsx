@@ -29,8 +29,7 @@ describe("Source", () => {
     renderWithProviders(<Source fluxResource={ks} />, { container });
 
     const link = screen.getByRole("link");
-    // The URL is derived by stripping everything up to the "@" of the git ref.
-    expect(link).toHaveAttribute("href", "https://github.com:org/repo.git/commit/deadbeefcafe");
+    expect(link).toHaveAttribute("href", "https://github.com/org/repo/commit/deadbeefcafe");
     expect(screen.getByText(/deadbeef/)).toBeInTheDocument();
   });
 

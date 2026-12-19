@@ -18,10 +18,20 @@ import (
 func TestKubeStore_ConcurrentReadWrite(t *testing.T) {
 	s := newStore()
 
+	// Every pod is a child of one Kustomization so FindChildrenResourcesByRef
+	// hands out the same stored structs the writers mutate.
+	parent := makeResource("ks-uid", "my-ks", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io")
+	s.UpdateResource(parent)
+	childPod := func(uid, name string) Resource {
+		r := makeResource(uid, name, "default", "Pod", "v1", "")
+		r.Labels[KustomizationNameLabel] = "my-ks"
+		r.Labels[KustomizationNamespaceLabel] = "flux-system"
+		return r
+	}
+
 	const resourceCount = 20
 	for i := 0; i < resourceCount; i++ {
-		uid := fmt.Sprintf("uid-%d", i)
-		r := makeResource(uid, fmt.Sprintf("pod-%d", i), "default", "Pod", "v1", "")
+		r := childPod(fmt.Sprintf("uid-%d", i), fmt.Sprintf("pod-%d", i))
 		r.Labels["seed"] = "true"
 		s.UpdateResource(r)
 	}
@@ -41,14 +51,29 @@ func TestKubeStore_ConcurrentReadWrite(t *testing.T) {
 					return
 				default:
 				}
-				uid := fmt.Sprintf("uid-%d", n%resourceCount)
-				r := makeResource(uid, "pod", "default", "Pod", "v1", "")
+				r := childPod(fmt.Sprintf("uid-%d", n%resourceCount), "pod")
 				r.Labels[fmt.Sprintf("w%d", worker)] = fmt.Sprintf("%d", n)
 				r.Conditions = append(r.Conditions, Condition{Type: "Ready", Status: "True"})
 				s.UpdateResource(r)
 			}
 		}(w)
 	}
+
+	// Parent churn: a second owner of the same ref is added and removed, which
+	// appends to / shifts every child's ParentIDs slice in place.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			s.UpdateResource(makeResource("ks-uid-2", "my-ks", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io"))
+			s.RemoveResource("ks-uid-2")
+		}
+	}()
 
 	// Readers: take snapshots and actually read through them (range the maps and
 	// slices), which is where an aliased pointer races the writer's mutation.
@@ -73,6 +98,14 @@ func TestKubeStore_ConcurrentReadWrite(t *testing.T) {
 				if got := s.GetResourceByUID("uid-1"); got != nil {
 					for k := range got.Labels {
 						_ = k
+					}
+				}
+				for _, child := range s.FindChildrenResourcesByRef(parent.GetRef()) {
+					for k := range child.Labels {
+						_ = k
+					}
+					for _, p := range child.ParentIDs {
+						_ = p
 					}
 				}
 			}

@@ -1,6 +1,21 @@
 import {
   ConditionDto,
+  ContainerDto,
+  DeploymentMetadataDto,
+  GitRepositoryMetadataDto,
+  HelmChartMetadataDto,
+  HelmReleaseMetadataDto,
+  HelmRepositoryMetadataDto,
+  KustomizationMetadataDto,
   LogMessageDto,
+  LonghornNodeMetadataDto,
+  LonghornVolumeMetadataDto,
+  NodeMetadataDto,
+  OCIRepositoryMetadataDto,
+  PersistentVolumeClaimMetadataDto,
+  PersistentVolumeMetadataDto,
+  PodMetadataDto,
+  SourceRefDto,
   TreeNodeDto,
   ServiceMetadataDto,
   RouteMetadataDto,
@@ -187,21 +202,24 @@ export interface Repository extends FluxResource {
   getCode(): string;
 }
 
+// HelmRepository and Bucket carry the repository flux role but expose no URL/code.
+export function isRepository(resource: KubeResource): resource is Repository {
+  return resource instanceof GitRepository || resource instanceof OCIRepository;
+}
+
 // TODO: don't map into metadata, but as object property directly (TBD)
 export class HelmRelease extends FluxResource {
-  metadata: HelmReleaseMetadata | null;
+  metadata: HelmReleaseMetadataDto | null;
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.helmReleaseMetadata ? dto.helmReleaseMetadata : null;
+    this.metadata = dto.helmReleaseMetadata ?? null;
   }
 }
 export class Kustomization extends FluxResource {
-  metadata: KustomizationMetadata | null;
+  metadata: KustomizationMetadataDto | null;
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.kustomizationMetadata
-      ? dto.kustomizationMetadata
-      : null;
+    this.metadata = dto.kustomizationMetadata ?? null;
   }
 
   getLastAttemptedHash(): string {
@@ -211,36 +229,38 @@ export class Kustomization extends FluxResource {
         )
       : "";
   }
+
+  get hasDrift(): boolean {
+    const applied = this.metadata?.lastAppliedRevision;
+    const attempted = this.metadata?.lastAttemptedRevision;
+    return !!applied && !!attempted && applied !== attempted;
+  }
 }
 
 export class HelmChart extends FluxResource {
-  metadata: HelmChartMetadata | null;
+  metadata: HelmChartMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.helmChartMetadata ? dto.helmChartMetadata : null;
+    this.metadata = dto.helmChartMetadata ?? null;
   }
 }
 
 export class HelmRepository extends FluxResource {
-  metadata: HelmRepositoryMetadata | null;
+  metadata: HelmRepositoryMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.helmRepositoryMetadata
-      ? dto.helmRepositoryMetadata
-      : null;
+    this.metadata = dto.helmRepositoryMetadata ?? null;
   }
 }
 
 export class GitRepository extends FluxResource implements Repository {
-  metadata: GitRepositoryMetadata | null;
+  metadata: GitRepositoryMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.gitRepositoryMetadata
-      ? dto.gitRepositoryMetadata
-      : null;
+    this.metadata = dto.gitRepositoryMetadata ?? null;
   }
 
   getURL(): string {
@@ -273,13 +293,11 @@ export class GitRepository extends FluxResource implements Repository {
 }
 
 export class OCIRepository extends FluxResource implements Repository {
-  metadata: OCIRepositoryMetadata | null;
+  metadata: OCIRepositoryMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.ociRepositoryMetadata
-      ? dto.ociRepositoryMetadata
-      : null;
+    this.metadata = dto.ociRepositoryMetadata ?? null;
   }
 
   getURL(): string {
@@ -308,38 +326,38 @@ export class OCIRepository extends FluxResource implements Repository {
 }
 
 export class Pod extends KubeResource {
-  metadata: PodMetadata | null;
+  metadata: PodMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.podMetadata ? dto.podMetadata : null;
+    this.metadata = dto.podMetadata ?? null;
   }
 }
 
 export class Deployment extends KubeResource {
-  metadata: DeploymentMetadata | null;
+  metadata: DeploymentMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.deploymentMetadata ? dto.deploymentMetadata : null;
+    this.metadata = dto.deploymentMetadata ?? null;
   }
 }
 
 export class PersistentVolumeClaim extends KubeResource {
-  metadata: PersistentVolumeClaimMetadata | null;
+  metadata: PersistentVolumeClaimMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.pvcMetadata ? dto.pvcMetadata : null;
+    this.metadata = dto.pvcMetadata ?? null;
   }
 }
 
 export class PersistentVolume extends KubeResource {
-  metadata: PersistentVolumeMetadata | null;
+  metadata: PersistentVolumeMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.pvMetadata ? dto.pvMetadata : null;
+    this.metadata = dto.pvMetadata ?? null;
   }
 }
 
@@ -364,31 +382,29 @@ export function sumRequestedStorage(node: KubeResource): {
 }
 
 export class LonghornVolume extends KubeResource {
-  metadata: LonghornVolumeMetadata | null;
+  metadata: LonghornVolumeMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.longhornVolumeMetadata
-      ? dto.longhornVolumeMetadata
-      : null;
+    this.metadata = dto.longhornVolumeMetadata ?? null;
   }
 }
 
 export class LonghornNode extends KubeResource {
-  metadata: LonghornNodeMetadata | null;
+  metadata: LonghornNodeMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.longhornNodeMetadata ? dto.longhornNodeMetadata : null;
+    this.metadata = dto.longhornNodeMetadata ?? null;
   }
 }
 
 export class Node extends KubeResource {
-  metadata: NodeMetadata | null;
+  metadata: NodeMetadataDto | null;
 
   constructor(dto: TreeNodeDto) {
     super(dto);
-    this.metadata = dto.nodeMetadata ? dto.nodeMetadata : null;
+    this.metadata = dto.nodeMetadata ?? null;
   }
 
   /** Ready when the Kubernetes "Ready" condition reports status "True". */
@@ -397,128 +413,8 @@ export class Node extends KubeResource {
   }
 }
 
-export type Container = {
-  name: string;
-  image: string;
-  ready: boolean;
-  started: boolean;
-  restartCount: number;
-  state: string;
-  reason?: string;
-  message?: string;
-  exitCode?: number;
-  isInit?: boolean;
-};
-
-export type PodMetadata = {
-  phase: string;
-  image: string;
-  containers?: Container[];
-};
-
-export type LonghornNodeMetadata = {
-  ready: boolean;
-  schedulable: boolean;
-  storageMaximum: number;
-  storageUsed: number;
-  storageReserved: number;
-  storageSchedulable: number;
-  storageDisabled: number;
-};
-
-export type NodeMetadata = {
-  internalIP?: string;
-  os?: string;
-  architecture?: string;
-  kernelVersion?: string;
-  osImage?: string;
-  kubeletVersion?: string;
-  containerRuntime?: string;
-  roles?: string[];
-  unschedulable?: boolean;
-};
-
-export type LonghornVolumeMetadata = {
-  state: string;
-  robustness: string;
-  size: number;
-  actualSize: number;
-  numberOfReplicas: number;
-  nodeID: string;
-  frontend: string;
-  accessMode: string;
-};
-
-type HelmReleaseMetadata = {
-  chartName: string;
-  chartVersion: string;
-  sourceRef: SourceRef; // HelmRepository
-  // TODO: chartRef: OCIRepository or HelmChart
-};
-
-type KustomizationMetadata = {
-  path: string;
-  sourceRef: SourceRef; // GitRepository, OCIRepository or Bucket
-  lastAppliedRevision: string;
-  lastAttemptedRevision: string;
-  dependsOn: string[];
-};
-
-export type SourceRef = {
-  kind: string;
-  name: string;
-};
-
-type PersistentVolumeClaimMetadata = {
-  storageClass: string;
-  volumeName: string;
-  volumeMode: string;
-  accessModes: string[];
-  capacity: Record<string, string>;
-  phase: string;
-  requested?: number;
-};
-
-export type PersistentVolumeMetadata = {
-  capacity?: number;
-  storageClass?: string;
-  driver?: string;
-  accessModes?: string[];
-  reclaimPolicy?: string;
-  volumeMode?: string;
-  phase?: string;
-  nfsServer?: string;
-  nfsShare?: string;
-};
-
-type DeploymentMetadata = {
-  replicas: number;
-  readyReplicas: number;
-  updatedReplicas: number;
-  availableReplicas: number;
-  images: string[];
-};
-
-type GitRepositoryMetadata = {
-  url: string;
-  branch: string;
-  tag: string;
-  semver: string;
-  name: string;
-  commit: string;
-};
-
-type OCIRepositoryMetadata = {
-  url: string;
-  digest: string;
-  tag: string;
-  semver: string;
-  semverFilter: string;
-};
-
-type HelmChartMetadata = unknown;
-
-type HelmRepositoryMetadata = unknown;
+export type Container = ContainerDto;
+export type SourceRef = SourceRefDto;
 
 export enum ResourceStatus {
   SUCCESS = "success",
@@ -533,6 +429,8 @@ export class Condition {
   lastTransitionTime: Date;
   type: string;
   status: boolean;
+  isUnknown: boolean;
+  failing: boolean;
   message: string;
   reason: string;
 
@@ -540,12 +438,16 @@ export class Condition {
     this.lastTransitionTime = new Date(dto.lastTransitionTime);
     this.type = dto.type;
     this.status = dto.status === "True";
+    this.isUnknown = dto.status === "Unknown";
+    this.failing = dto.failing ?? dto.status !== "True";
     this.message = dto.message;
     this.reason = dto.reason;
   }
 }
 
 export class PodLog {
+  private static nextId = 0;
+  readonly id = PodLog.nextId++;
   log: string;
   timestamp: Date;
   container: string;

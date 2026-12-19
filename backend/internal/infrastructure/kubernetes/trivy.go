@@ -25,11 +25,11 @@ func mapTrivyReport(el *kube.Resource, obj unstructured.Unstructured) {
 
 	el.TrivyMetadata = &kube.TrivyMetadata{
 		ReportType:      string(kube.ClassificationFor(el.GroupKind()).TrivyReportType),
-		Critical:        nestedInt(summary, "criticalCount"),
-		High:            nestedInt(summary, "highCount"),
-		Medium:          nestedInt(summary, "mediumCount"),
-		Low:             nestedInt(summary, "lowCount"),
-		Unknown:         nestedInt(summary, "unknownCount"),
+		Critical:        int(nestedNumber(summary, "criticalCount")),
+		High:            int(nestedNumber(summary, "highCount")),
+		Medium:          int(nestedNumber(summary, "mediumCount")),
+		Low:             int(nestedNumber(summary, "lowCount")),
+		Unknown:         int(nestedNumber(summary, "unknownCount")),
 		TargetKind:      el.Labels["trivy-operator.resource.kind"],
 		TargetName:      el.Labels["trivy-operator.resource.name"],
 		TargetNamespace: el.Labels["trivy-operator.resource.namespace"],
@@ -42,22 +42,5 @@ func mapTrivyReport(el *kube.Resource, obj unstructured.Unstructured) {
 		el.Status = kube.StatusWarning
 	} else {
 		el.Status = kube.StatusSuccess
-	}
-}
-
-// nestedInt reads an integer-valued field from a Trivy report summary, which the
-// API server serialises as a JSON number (int64/float64). Missing values yield 0.
-func nestedInt(obj map[string]any, field string) int {
-	v, found, err := unstructured.NestedFieldNoCopy(obj, field)
-	if !found || err != nil {
-		return 0
-	}
-	switch n := v.(type) {
-	case int64:
-		return int(n)
-	case float64:
-		return int(n)
-	default:
-		return 0
 	}
 }

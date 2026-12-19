@@ -296,7 +296,6 @@ const CommandPalette: React.FC = observer(() => {
       active ? "bg-surface-secondary" : "hover:bg-surface-secondary/50"
     }`;
     const common = {
-      key: index,
       ref: active ? selectedRef : undefined,
       className: base,
       onMouseMove: () => setSelectedIndex(index),
@@ -305,7 +304,7 @@ const CommandPalette: React.FC = observer(() => {
 
     if (item.type === "suggestion") {
       return (
-        <button {...common}>
+        <button key={index} {...common}>
           <ChevronRight className="w-4 h-4 text-muted flex-shrink-0" />
           <span className="font-mono text-sm">{item.suggestion.label}</span>
           {item.suggestion.hint && (
@@ -320,7 +319,7 @@ const CommandPalette: React.FC = observer(() => {
     if (item.type === "resource") {
       const r = item.resource;
       return (
-        <button {...common}>
+        <button key={index} {...common}>
           <Box className="w-4 h-4 text-muted flex-shrink-0" />
           <span className="text-sm truncate">{r.name}</span>
           <span className="text-xs text-muted truncate">
@@ -342,7 +341,7 @@ const CommandPalette: React.FC = observer(() => {
     if (item.type === "event") {
       const ev = item.event;
       return (
-        <button {...common}>
+        <button key={index} {...common}>
           <Calendar
             className={`w-4 h-4 flex-shrink-0 ${
               ev.type === "Warning" ? "text-warning" : "text-muted"
@@ -359,7 +358,7 @@ const CommandPalette: React.FC = observer(() => {
 
     // command
     return (
-      <button {...common}>
+      <button key={index} {...common}>
         <span className="text-muted flex-shrink-0">
           {COMMAND_ICON[item.command]}
         </span>

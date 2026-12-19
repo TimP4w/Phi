@@ -1,14 +1,17 @@
+import type { ConditionDto } from "../../core/fluxTree/models/dtos/treeDto";
 import { describe, it, expect } from "vitest";
 import {
   colorByStatus,
-  colorByEventStatus,
   statusText,
   statusDotClass,
   statusChipColor,
   STATUS_BUCKETS,
   conditionDotClass,
+  conditionTone,
+  failingCondition,
 } from "./helpers";
 import { Condition, ResourceStatus } from "../../core/fluxTree/models/tree";
+import { kubeResource } from "../../test/fixtures";
 
 const cond = (over: Partial<{ type: string; status: boolean; reason: string }>): Condition =>
   Object.assign(
@@ -27,23 +30,12 @@ describe("colorByStatus", () => {
   });
 });
 
-describe("colorByEventStatus", () => {
-  it("maps Normal to primary and Warning to warning", () => {
-    expect(colorByEventStatus("Normal")).toBe("primary");
-    expect(colorByEventStatus("Warning")).toBe("warning");
-  });
-
-  it("falls back to primary for unexpected values", () => {
-    expect(colorByEventStatus("other" as never)).toBe("primary");
-  });
-});
-
 describe("statusText", () => {
   it("renders human labels including the reconciling alias for warning", () => {
     expect(statusText(ResourceStatus.SUCCESS)).toBe("Ready");
     expect(statusText(ResourceStatus.FAILED)).toBe("Not Ready");
     expect(statusText(ResourceStatus.PENDING)).toBe("Reconciling");
-    expect(statusText(ResourceStatus.WARNING)).toBe("Reconciling");
+    expect(statusText(ResourceStatus.WARNING)).toBe("Degraded");
     expect(statusText(ResourceStatus.SUSPENDED)).toBe("Suspended");
     expect(statusText(ResourceStatus.UNKNOWN)).toBe("Unknown");
   });
@@ -104,5 +96,50 @@ describe("conditionDotClass", () => {
 
   it("returns the muted default when nothing matches", () => {
     expect(conditionDotClass(cond({ type: "Custom", reason: "Whatever" }))).toBe("bg-segment");
+  });
+});
+
+describe("conditionTone", () => {
+  it("shows Ready=Unknown as a warning, not a failure", () => {
+    const unknown = new Condition({ type: "Ready", status: "Unknown", message: "", reason: "Progressing", lastTransitionTime: "2026-01-01T00:00:00Z" });
+    expect(conditionTone(unknown)).toBe("warning");
+  });
+
+  it("classifies by type first, then reason, then default", () => {
+    expect(conditionTone(cond({ type: "Ready", status: true }))).toBe("success");
+    expect(conditionTone(cond({ type: "Ready", status: false }))).toBe("danger");
+    expect(conditionTone(cond({ type: "Failed", status: true }))).toBe("danger");
+    expect(conditionTone(cond({ type: "Custom", reason: "Progressing" }))).toBe("warning");
+    expect(conditionTone(cond({ type: "Custom", reason: "Whatever" }))).toBe("default");
+  });
+});
+
+describe("failingCondition", () => {
+  const failing: ConditionDto = { type: "Ready", status: "False", message: "boom", reason: "Err", lastTransitionTime: "2026-01-01T00:00:00Z" };
+  const passing: ConditionDto = { ...failing, status: "True", message: "fine" };
+
+  it("returns the first false condition of a failed or warning resource", () => {
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [passing, failing] }))?.message).toBe("boom");
+    expect(failingCondition(kubeResource({ status: "warning", conditions: [failing] }))?.message).toBe("boom");
+  });
+
+  it("prefers the Ready condition over ones that are healthy when false", () => {
+    const pressure: ConditionDto = { ...failing, type: "MemoryPressure", message: "kubelet has sufficient memory" };
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [pressure, failing] }))?.message).toBe("boom");
+  });
+
+  it("uses the backend verdict for types that fail when true", () => {
+    const available: ConditionDto = { ...passing, type: "Available", failing: false };
+    const replicaFailure: ConditionDto = { ...passing, type: "ReplicaFailure", message: "quota exceeded", failing: true };
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [available, replicaFailure] }))?.message).toBe("quota exceeded");
+  });
+
+  it("returns nothing for healthy statuses even with false conditions", () => {
+    expect(failingCondition(kubeResource({ status: "success", conditions: [failing] }))).toBeUndefined();
+    expect(failingCondition(kubeResource({ status: "pending", conditions: [failing] }))).toBeUndefined();
+  });
+
+  it("returns nothing when no condition is false", () => {
+    expect(failingCondition(kubeResource({ status: "failed", conditions: [passing] }))).toBeUndefined();
   });
 });

@@ -1,6 +1,17 @@
 dist
 .direnv
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+kubeconfig*
+*.kubeconfig
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
 backend/internal/api/http/frontend
 superpowers
 web/tsconfig.app.tsbuildinfo
@@ -9,3 +20,7 @@ web/tsconfig.app.tsbuildinfo
 *.out
 coverage.txt
 coverage.html
+
+# nix build output
+result
+result-*

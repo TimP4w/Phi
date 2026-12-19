@@ -5,7 +5,9 @@ import { REALTIME_CONST } from "../../../../../core/realtime/constants/realtime.
 import { connectionStatus } from "../../../../../core/realtime/connectionStatus";
 
 class MockWebSocket {
+  static CONNECTING = 0;
   static OPEN = 1;
+  static CLOSING = 2;
   static CLOSED = 3;
   static instances: MockWebSocket[] = [];
   readyState = MockWebSocket.OPEN;
@@ -95,6 +97,74 @@ describe("WebSocketServiceImpl", () => {
     ws.readyState = MockWebSocket.CLOSED;
     svc.sendMessage({ type: "X", clientId: "", message: "" });
     expect(ws.sent).toHaveLength(0);
+  });
+
+  const sentTypes = (ws: MockWebSocket) => ws.sent.map((s) => JSON.parse(s).type);
+
+  // Drops the current socket and lets the backoff timer open a fresh one.
+  const reconnected = (ws: MockWebSocket) => {
+    ws.readyState = MockWebSocket.CLOSED;
+    ws.onclose?.();
+    vi.advanceTimersByTime(30000);
+    const next = MockWebSocket.instances.at(-1)!;
+    next.onopen?.();
+    return next;
+  };
+
+  it("queues a send while connecting and flushes it on open", () => {
+    const svc = new WebSocketServiceImpl();
+    svc.connect();
+    const ws = MockWebSocket.instances.at(-1)!;
+    ws.readyState = MockWebSocket.CONNECTING;
+    svc.sendMessage({ type: "X", clientId: "", message: "" });
+    expect(ws.sent).toHaveLength(0);
+    ws.readyState = MockWebSocket.OPEN;
+    ws.onopen?.();
+    expect(sentTypes(ws)).toEqual(["X"]);
+  });
+
+  it("replays metrics and log subscriptions after a reconnect", () => {
+    const { svc, ws } = connected();
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_METRICS, message: { channel: "tree", uids: ["a"] } });
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_METRICS, message: { channel: "tree", uids: ["b"] } });
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_LOGS, message: "pod-1" });
+    svc.sendMessage({ type: "X", clientId: "", message: "" });
+
+    const next = reconnected(ws);
+    const replayed = next.sent.map((s) => JSON.parse(s));
+    expect(replayed).toEqual([
+      expect.objectContaining({ type: REALTIME_CONST.START_WATCH_METRICS, message: { channel: "tree", uids: ["b"] } }),
+      expect.objectContaining({ type: REALTIME_CONST.START_WATCH_LOGS, message: "pod-1" }),
+    ]);
+  });
+
+  it("does not replay a metrics channel that was stopped", () => {
+    const { svc, ws } = connected();
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_METRICS, message: { channel: "tree" } });
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_METRICS, message: { channel: "detail", uid: "u" } });
+    svc.sendMessage({ type: REALTIME_CONST.STOP_WATCH_METRICS, message: { channel: "tree" } });
+
+    const next = reconnected(ws);
+    expect(next.sent.map((s) => JSON.parse(s).message)).toEqual([{ channel: "detail", uid: "u" }]);
+  });
+
+  it("does not replay a log watch that was stopped", () => {
+    const { svc, ws } = connected();
+    svc.sendMessage({ type: REALTIME_CONST.START_WATCH_LOGS, message: "pod-1" });
+    svc.sendMessage({ type: REALTIME_CONST.STOP_WATCH_LOGS, message: "" });
+
+    expect(reconnected(ws).sent).toEqual([]);
+  });
+
+  it("disconnect during backoff cancels the pending reconnect", () => {
+    const { svc, ws } = connected();
+    ws.readyState = MockWebSocket.CLOSED;
+    ws.onclose?.();
+    const before = MockWebSocket.instances.length;
+    svc.disconnect();
+    vi.advanceTimersByTime(60000);
+    expect(MockWebSocket.instances.length).toBe(before);
+    expect(ws.closed).toBe(false);
   });
 
   it("reconnects with backoff on an unexpected close", () => {

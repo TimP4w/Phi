@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import "reflect-metadata";
 
@@ -58,3 +59,28 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
 }
+
+// jsdom lays nothing out, so a real virtualizer sees a 0-height viewport and renders no
+// rows; stand in with one that renders every item.
+vi.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({
+    count,
+    estimateSize,
+    getItemKey,
+  }: {
+    count: number;
+    estimateSize: (i: number) => number;
+    getItemKey?: (i: number) => string | number;
+  }) => ({
+    getTotalSize: () => count * estimateSize(0),
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({
+        index,
+        key: getItemKey?.(index) ?? index,
+        start: index * estimateSize(index),
+        size: estimateSize(index),
+      })),
+    scrollToOffset: () => {},
+    measureElement: () => {},
+  }),
+}));

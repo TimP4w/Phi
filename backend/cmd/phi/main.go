@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"time"
@@ -24,6 +25,7 @@ import (
 	controllers "github.com/timp4w/phi/internal/api/http"
 	mcpapi "github.com/timp4w/phi/internal/api/mcp"
 	wscontrollers "github.com/timp4w/phi/internal/api/ws"
+	"github.com/timp4w/phi/internal/config"
 	"github.com/timp4w/phi/internal/core/kubernetes"
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
 	metricsusecases "github.com/timp4w/phi/internal/core/metrics/usecases"
@@ -33,6 +35,12 @@ import (
 	kubeInfra "github.com/timp4w/phi/internal/infrastructure/kubernetes"
 	prometheusInfra "github.com/timp4w/phi/internal/infrastructure/prometheus"
 	websocket "github.com/timp4w/phi/internal/infrastructure/websockets"
+)
+
+const (
+	apiRequestTimeout = 15 * time.Second
+	writeTimeout      = 30 * time.Second // above apiRequestTimeout, so its reply still gets out
+	mcpMaxBodyBytes   = 1 << 20
 )
 
 type UseCases struct {
@@ -56,15 +64,15 @@ func main() {
 
 	flag.Parse()
 
-	logLevel := os.Getenv(shared.ENV_PHI_LOG_LEVEL)
-	if logLevel == "" {
-		logLevel = "info"
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid configuration:\n%v\n", err)
+		os.Exit(1)
 	}
-	isDev := os.Getenv(shared.ENV_PHI_DEV) == "true"
 
 	logging.Init(logging.Config{
-		Level:       logging.LogLevel(logLevel),
-		Development: isDev,
+		Level:       cfg.LogLevel,
+		Development: cfg.Dev,
 		JSON:        *logJSON,
 	})
 	defer logging.Sync()
@@ -72,6 +80,7 @@ func main() {
 	logging.Logger().Info("Starting Phi application")
 
 	app := fx.New(
+		fx.Supply(cfg),
 		fx.Provide(
 			// Service providers
 			kubeInfra.NewKubeServiceImpl,
@@ -105,13 +114,13 @@ func main() {
 	app.Run()
 }
 
-func registerApp(useCases UseCases, realtimeService realtime.RealtimeService, mcpSrv *mcpapi.MCPServer, lifecycle fx.Lifecycle, p struct {
+func registerApp(cfg config.Config, useCases UseCases, realtimeService realtime.RealtimeService, mcpSrv *mcpapi.MCPServer, lifecycle fx.Lifecycle, p struct {
 	fx.In
 	Port *string `name:"port"`
 }) {
 	logging.Logger().Info("Registering application components")
 	initBackgroundTasks(useCases)
-	r := createRouter(useCases, realtimeService, mcpSrv)
+	r := createRouter(cfg.AllowedOrigin, useCases, realtimeService, mcpSrv)
 	registerServerLifecycle(lifecycle, r, *p.Port)
 }
 
@@ -121,18 +130,18 @@ func initBackgroundTasks(uc UseCases) {
 	logger.Info("Initializing background tasks")
 
 	logger.Debug("Starting resource watching")
-	if _, err := uc.WatchResources.Execute(struct{}{}); err != nil {
+	if _, err := uc.WatchResources.Execute(context.Background(), struct{}{}); err != nil {
 		logger.WithError(err).Error("Failed to start resource watchers; store will stay empty")
 	}
 
 	logger.Debug("Starting events watching")
-	uc.WatchEvents.Execute(struct{}{})
+	uc.WatchEvents.Execute(context.Background(), struct{}{})
 
 	logger.Info("All background tasks initialized")
 }
 
 // createRouter initializes and configures the HTTP router
-func createRouter(uc UseCases, realtimeService realtime.RealtimeService, mcpSrv *mcpapi.MCPServer) *chi.Mux {
+func createRouter(allowedOrigin string, uc UseCases, realtimeService realtime.RealtimeService, mcpSrv *mcpapi.MCPServer) *chi.Mux {
 	logger := logging.Logger()
 	logger.Info("Creating router")
 
@@ -141,7 +150,7 @@ func createRouter(uc UseCases, realtimeService realtime.RealtimeService, mcpSrv 
 	// Middleware
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(corsMiddleware)
+	r.Use(corsMiddleware(allowedOrigin))
 
 	// Register API controllers and routes
 	registerAPIRoutes(r, uc, realtimeService, mcpSrv)
@@ -150,24 +159,25 @@ func createRouter(uc UseCases, realtimeService realtime.RealtimeService, mcpSrv 
 }
 
 // same-origin by default, override with PHI_ALLOWED_ORIGIN
-func corsMiddleware(next http.Handler) http.Handler {
-	allowedOrigin := os.Getenv(shared.ENV_PHI_ALLOWED_ORIGIN)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if allowedOrigin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept, Origin, X-Requested-With")
-			// The response varies by Origin once a specific origin is configured.
-			if allowedOrigin != "*" {
-				w.Header().Add("Vary", "Origin")
+func corsMiddleware(allowedOrigin string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if allowedOrigin != "" {
+				w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept, Origin, X-Requested-With")
+				// The response varies by Origin once a specific origin is configured.
+				if allowedOrigin != "*" {
+					w.Header().Add("Vary", "Origin")
+				}
 			}
-		}
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+			if r.Method == "OPTIONS" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func registerAPIRoutes(r *chi.Mux, uc UseCases, realtimeService realtime.RealtimeService, mcpSrv *mcpapi.MCPServer) {
@@ -186,15 +196,33 @@ func registerAPIRoutes(r *chi.Mux, uc UseCases, realtimeService realtime.Realtim
 	wscontrollers.NewResourceWSController(uc.WatchLogs, realtimeService)
 	wscontrollers.NewMetricsWSController(uc.WatchMetrics, realtimeService)
 
-	// Register routes
-	resourceController.RegisterRoutes(r)
+	// REST only: /ws is hijacked and /mcp holds a long-lived stream, so neither
+	// may sit behind a response deadline.
+	r.Group(func(api chi.Router) {
+		api.Use(apiTimeout)
+		resourceController.RegisterRoutes(api)
+	})
 	realtimeController.RegisterRoutes(r)
 	staticController.RegisterRoutes(r)
 
 	// Swagger documentation
 	r.Handle("/swagger/*", httpSwagger.WrapHandler)
 
-	r.Mount("/mcp", mcpSrv.Handler())
+	r.Mount("/mcp", withoutWriteDeadline(http.MaxBytesHandler(mcpSrv.Handler(), mcpMaxBodyBytes)))
+}
+
+// withoutWriteDeadline exempts long-lived streams from the server's WriteTimeout.
+func withoutWriteDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+			logging.Logger().WithError(err).Warn("Could not lift the write deadline")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func apiTimeout(next http.Handler) http.Handler {
+	return http.TimeoutHandler(next, apiRequestTimeout, "request timed out")
 }
 
 func registerServerLifecycle(lifecycle fx.Lifecycle, router http.Handler, port string) {
@@ -205,11 +233,12 @@ func registerServerLifecycle(lifecycle fx.Lifecycle, router http.Handler, port s
 	lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			server = &http.Server{
-				Addr:         ":" + port,
-				Handler:      router,
-				ReadTimeout:  15 * time.Second,
-				WriteTimeout: 15 * time.Second,
-				IdleTimeout:  60 * time.Second,
+				Addr:              ":" + port,
+				Handler:           router,
+				ReadHeaderTimeout: 10 * time.Second,
+				ReadTimeout:       15 * time.Second,
+				WriteTimeout:      writeTimeout,
+				IdleTimeout:       60 * time.Second,
 			}
 
 			go func() {

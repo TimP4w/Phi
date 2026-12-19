@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ResourceDetailPanel from "./ResourceDetailPanel";
 import { renderWithProviders, makeTestContainer } from "../../../test/render";
+import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { MetricsStore } from "../../../core/metrics/stores/metrics.store";
 import { TYPES } from "../../../core/shared/types";
 import { makeDto } from "../../../test/fixtures";
@@ -67,11 +68,63 @@ describe("ResourceDetailPanel", () => {
     expect(screen.getByRole("tab", { name: "Metrics" })).toBeInTheDocument();
   });
 
-  it("triggers the describe use case for the selected node", async () => {
+  it("loads the YAML each time the Describe tab is opened", async () => {
     const describe = vi.fn().mockResolvedValue("");
     const c = makeTestContainer();
     c.rebind(TYPES.DescribeNodeUseCase).toConstantValue({ execute: describe });
     renderWithProviders(<ResourceDetailPanel node={podNode()} />, { container: c });
+    expect(describe).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("tab", { name: "Describe" }));
     await waitFor(() => expect(describe).toHaveBeenCalledWith("pod1"));
+    await userEvent.click(screen.getByRole("tab", { name: "Main" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Describe" }));
+    await waitFor(() => expect(describe).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the log stream running when the pod is patched, and stops it on leave", () => {
+    const watch = vi.fn().mockResolvedValue(undefined);
+    const stop = vi.fn();
+    const c = makeTestContainer();
+    c.rebind(TYPES.WatchLogsUseCase).toConstantValue({ execute: watch });
+    c.rebind(TYPES.StopWatchLogsUseCase).toConstantValue({ execute: stop });
+    const store = c.get(FluxTreeStore);
+    const patch = (status: "pending" | "failed") => {
+      store.upsertResource(makeDto({ uid: "pod1", kind: "Pod", group: "", name: "web", status }));
+      return store.findResourceByUid("pod1");
+    };
+
+    const { rerender, unmount } = renderWithProviders(<ResourceDetailPanel node={patch("pending")} />, { container: c });
+    rerender(<ResourceDetailPanel node={patch("failed")} />);
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("links a HelmRelease to its HelmRepository", () => {
+    const c = makeTestContainer();
+    const store = c.get(FluxTreeStore);
+    store.syncResources([
+      makeDto({ uid: "charts", kind: "HelmRepository", group: "source.toolkit.fluxcd.io", name: "charts", namespace: "apps", fluxRole: "repository" }),
+      makeDto({ uid: "hr", kind: "HelmRelease", group: "helm.toolkit.fluxcd.io", name: "app", namespace: "apps",
+        helmReleaseMetadata: { chartName: "app", chartVersion: "1", sourceRef: { kind: "HelmRepository", name: "charts" } } }),
+    ]);
+    renderWithProviders(<ResourceDetailPanel node={store.findResourceByUid("hr")} />, { container: c });
+    const link = screen.getAllByText("charts (HelmRepository)").map((el) => el.closest("a")).find(Boolean);
+    expect(link).toHaveAttribute("href", expect.stringMatching(/\/charts$/));
+  });
+
+  it("shows a dependency in another namespace", () => {
+    const c = makeTestContainer();
+    const store = c.get(FluxTreeStore);
+    const ks = { kind: "Kustomization", group: "kustomize.toolkit.fluxcd.io", fluxRole: "application" } as const;
+    store.syncResources([
+      makeDto({ ...ks, uid: "infra", name: "infra", namespace: "flux-system" }),
+      makeDto({ ...ks, uid: "app", name: "app", namespace: "apps",
+        kustomizationMetadata: { path: "./", sourceRef: { kind: "GitRepository", name: "r" }, lastAppliedRevision: "", lastAttemptedRevision: "", dependsOn: [{ name: "infra", namespace: "flux-system" }] } }),
+    ]);
+    renderWithProviders(<ResourceDetailPanel node={store.findResourceByUid("app")} />, { container: c });
+    expect(screen.getByText("infra")).toBeInTheDocument();
   });
 });

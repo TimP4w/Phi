@@ -17,9 +17,9 @@ export interface LatestUsage {
 
 class MetricsStore {
   prometheusActive = false;
-  currentUsage: ObservableMap<string, CurrentUsageDto> = observable.map();
-  storageUsage: ObservableMap<string, StorageUsageDto> = observable.map();
-  resourceMetrics: ObservableMap<string, ResourceMetricsDto> = observable.map();
+  currentUsage: ObservableMap<string, CurrentUsageDto> = observable.map<string, CurrentUsageDto>({}, { deep: false });
+  storageUsage: ObservableMap<string, StorageUsageDto> = observable.map<string, StorageUsageDto>({}, { deep: false });
+  resourceMetrics: ObservableMap<string, ResourceMetricsDto> = observable.map<string, ResourceMetricsDto>({}, { deep: false });
   nodeUsage: NodeUsageDto[] = [];
 
   constructor() {
@@ -63,6 +63,11 @@ class MetricsStore {
 
   applyNodes(nodes: NodeUsageDto[]): void {
     this.nodeUsage = nodes;
+  }
+
+  /** Live usage of a node by name; undefined while Prometheus is unavailable. */
+  usageForNode(name: string): NodeUsageDto | undefined {
+    return this.prometheusActive ? this.nodeUsage.find((u) => u.node === name) : undefined;
   }
 
   /** Latest CPU/memory sample + limits for a resource, or undefined if no data. */

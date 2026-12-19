@@ -102,7 +102,7 @@ func newWatchMetricsUseCase(ms metrics.MetricsService, rt realtime.RealtimeServi
 	}
 }
 
-func (uc *WatchMetricsUseCase) Execute(in WatchMetricsInput) (struct{}, error) {
+func (uc *WatchMetricsUseCase) Execute(_ context.Context, in WatchMetricsInput) (struct{}, error) {
 	logger := uc.logger.WithFields(map[string]any{
 		"client_id": in.ClientID,
 		"channel":   in.Channel,
@@ -142,24 +142,25 @@ func (uc *WatchMetricsUseCase) Execute(in WatchMetricsInput) (struct{}, error) {
 
 	if needListener {
 		clientID := in.ClientID
-		uc.realtimeService.AddConnectionListener(realtime.Listener{
+		connected := uc.realtimeService.AddConnectionListener(realtime.Listener{
 			// Namespaced so it does not overwrite the logs use case's listener,
 			// which is keyed by the bare client ID in the same map.
-			ID: "metrics-" + clientID,
+			ID:       "metrics-" + clientID,
+			ClientID: clientID,
 			OnClose: func(closedID string) {
 				if closedID != clientID {
 					return
 				}
-				uc.mu.Lock()
-				delete(uc.subs, clientID)
-				delete(uc.listening, clientID)
-				delete(uc.lastServed, clientID)
-				uc.mu.Unlock()
+				uc.forget(clientID)
 				// Drop our listener so the manager's listener map does not
 				// accumulate a permanent entry per connection.
 				uc.realtimeService.RemoveConnectionListener("metrics-" + clientID)
 			},
 		})
+		if !connected {
+			uc.forget(clientID)
+			return struct{}{}, nil
+		}
 	}
 
 	logger.Debug("Metrics subscription started")
@@ -176,6 +177,14 @@ func (uc *WatchMetricsUseCase) Execute(in WatchMetricsInput) (struct{}, error) {
 	}
 	uc.ensureTicker()
 	return struct{}{}, nil
+}
+
+func (uc *WatchMetricsUseCase) forget(clientID string) {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	delete(uc.subs, clientID)
+	delete(uc.listening, clientID)
+	delete(uc.lastServed, clientID)
 }
 
 // ensureTicker starts the polling goroutine if one is not already running. The

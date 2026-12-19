@@ -141,8 +141,8 @@ func mapLonghornNode(el *kube.Resource, obj unstructured.Unstructured) {
 	}
 }
 
-// nestedNumber reads an integer-valued field that Longhorn may serialise as a
-// JSON number (int64/float64) or a string (e.g. spec.size). Missing or
+// nestedNumber reads an integer-valued field serialised as a JSON number
+// (int64/float64) or a string (e.g. Longhorn's spec.size). Missing or
 // unparseable values yield 0.
 func nestedNumber(obj map[string]any, fields ...string) int64 {
 	v, found, err := unstructured.NestedFieldNoCopy(obj, fields...)

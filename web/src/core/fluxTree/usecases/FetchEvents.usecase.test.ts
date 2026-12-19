@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, type MockedObject } from "vitest";
 
 import { FetchEventsUseCase } from "./FetchEvents.usecase";
 import { EventsStore } from "../stores/events.store";
@@ -6,7 +6,7 @@ import type { TreeService } from "../services/tree.service";
 import { KubeEvent } from "../models/kubeEvent";
 import type { Notifier } from "../../shared/notifier";
 
-let notifier: Notifier & { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+let notifier: MockedObject<Notifier>;
 beforeEach(() => {
   notifier = { success: vi.fn(), error: vi.fn() };
 });

@@ -1,4 +1,4 @@
-import { Listener } from "../../../infrastructure/backend/websocket/services/impl/webSocket.service.impl";
+import { Listener } from "../models/listener";
 import { Message } from "../models/message";
 
 export interface WebSocketService {

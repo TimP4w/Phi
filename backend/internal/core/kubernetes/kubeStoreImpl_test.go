@@ -243,7 +243,7 @@ func TestKubeStore_AddEvent_NewEvent(t *testing.T) {
 	s.UpdateResource(res)
 
 	ev := Event{
-		Name:        "BackOff",
+		Name:         "BackOff",
 		LastObserved: time.Now(),
 	}
 
@@ -268,7 +268,7 @@ func TestKubeStore_AddEvent_TooOld(t *testing.T) {
 	s.UpdateResource(res)
 
 	old := Event{
-		Name:        "OldEvent",
+		Name:         "OldEvent",
 		LastObserved: time.Now().Add(-73 * time.Hour), // beyond 72h TTL
 	}
 
@@ -375,3 +375,65 @@ func TestKubeStore_RemoveResource_CleansParentRefs(t *testing.T) {
 	assert.Empty(t, s.FindChildrenResourcesByRef(parent.GetRef()))
 }
 
+func TestKubeStore_UpdateResource_RelabelMovesChildBetweenParents(t *testing.T) {
+	s := newStore()
+	ksA := makeResource("ks-a", "a", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io")
+	ksB := makeResource("ks-b", "b", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io")
+	child := makeResource("pod-uid", "nginx", "default", "Pod", "v1", "")
+	child.Labels = map[string]string{KustomizationNameLabel: "a", KustomizationNamespaceLabel: "flux-system"}
+	s.UpdateResource(ksA)
+	s.UpdateResource(ksB)
+	s.UpdateResource(child)
+
+	child.Labels = map[string]string{KustomizationNameLabel: "b", KustomizationNamespaceLabel: "flux-system"}
+	s.UpdateResource(child)
+
+	assert.Empty(t, s.FindChildrenResourcesByRef(ksA.GetRef()))
+	require.Len(t, s.FindChildrenResourcesByRef(ksB.GetRef()), 1)
+	assert.Equal(t, []string{"ks-b"}, s.GetResourceByUID(child.UID).ParentIDs)
+
+	s.RemoveResource(child.UID)
+	assert.Empty(t, s.FindChildrenResourcesByRef(ksA.GetRef()))
+	assert.Empty(t, s.FindChildrenResourcesByRef(ksB.GetRef()))
+}
+
+func TestKubeStore_UpdateResource_OwnerRefReplacesLabelParent(t *testing.T) {
+	s := newStore()
+	ks := makeResource("ks-a", "a", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io")
+	child := makeResource("pod-uid", "nginx", "default", "Pod", "v1", "")
+	child.Labels = map[string]string{KustomizationNameLabel: "a", KustomizationNamespaceLabel: "flux-system"}
+	s.UpdateResource(ks)
+	s.UpdateResource(child)
+
+	child.ParentRefs = []string{"apps/v1/ReplicaSet:default/nginx-abc"}
+	s.UpdateResource(child)
+
+	assert.Empty(t, s.FindChildrenResourcesByRef(ks.GetRef()))
+	require.Len(t, s.FindChildrenResourcesByRef("apps/v1/ReplicaSet:default/nginx-abc"), 1)
+}
+
+func TestKubeStore_RemoveAndReAddParent_PreservesChildren(t *testing.T) {
+	s := newStore()
+	parent := makeResource("ks-old", "my-ks", "flux-system", "Kustomization", "v1", "kustomize.toolkit.fluxcd.io")
+	child := makeResource("pod-uid", "nginx", "default", "Pod", "v1", "")
+	child.Labels = map[string]string{
+		KustomizationNameLabel:      "my-ks",
+		KustomizationNamespaceLabel: "flux-system",
+	}
+
+	s.UpdateResource(parent)
+	s.UpdateResource(child)
+	s.RemoveResource(parent.UID)
+
+	children := s.FindChildrenResourcesByRef(parent.GetRef())
+	require.Len(t, children, 1)
+	assert.Empty(t, s.GetResourceByUID(child.UID).ParentIDs)
+
+	parent.UID = "ks-new"
+	s.UpdateResource(parent)
+
+	children = s.FindChildrenResourcesByRef(parent.GetRef())
+	require.Len(t, children, 1)
+	assert.Equal(t, child.UID, children[0].UID)
+	assert.Equal(t, []string{"ks-new"}, s.GetResourceByUID(child.UID).ParentIDs)
+}

@@ -80,7 +80,11 @@ func createLogger(config Config) *zap.SugaredLogger {
 		level = zapcore.FatalLevel
 	}
 
-	// Create the encoder config
+	encoding, encodeLevel := "console", zapcore.CapitalColorLevelEncoder
+	if config.JSON {
+		encoding, encodeLevel = "json", zapcore.CapitalLevelEncoder
+	}
+
 	encoderConfig := zapcore.EncoderConfig{
 		TimeKey:        "ts",
 		LevelKey:       "level",
@@ -90,27 +94,22 @@ func createLogger(config Config) *zap.SugaredLogger {
 		MessageKey:     "msg",
 		StacktraceKey:  "stacktrace",
 		LineEnding:     zapcore.DefaultLineEnding,
-		EncodeLevel:    zapcore.CapitalColorLevelEncoder,
+		EncodeLevel:    encodeLevel,
 		EncodeTime:     zapcore.ISO8601TimeEncoder,
 		EncodeDuration: zapcore.StringDurationEncoder,
 		EncodeCaller:   zapcore.ShortCallerEncoder,
 	}
 
-	// Create the zap config
 	zapConfig := zap.Config{
 		Level:             zap.NewAtomicLevelAt(level),
 		Development:       config.Development,
 		DisableCaller:     false,
 		DisableStacktrace: false,
-		Sampling:          nil, // No sampling in development
-		Encoding:          "console",
+		Sampling:          nil,
+		Encoding:          encoding,
 		EncoderConfig:     encoderConfig,
 		OutputPaths:       config.OutputPaths,
 		ErrorOutputPaths:  config.ErrorOutputPaths,
-	}
-
-	if config.JSON {
-		zapConfig.Encoding = "json"
 	}
 
 	// Build the logger

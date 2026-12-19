@@ -1,205 +1,92 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { observer } from "mobx-react-lite";
-import { useNavigate } from "react-router-dom";
-import { Chip, Input, Modal, ModalBody, ModalHeader } from "@heroui/react";
-import { ExternalLink, Search } from "lucide-react";
-import { LonghornVolume } from "../../../core/fluxTree/models/tree";
-import { formatBytes } from "../../shared/format";
-import { ROUTES } from "../../routes/routes.enum";
+import { observer } from 'mobx-react-lite'
+import { useNavigate } from 'react-router-dom'
+import { Chip } from '@heroui/react'
+import { ExternalLink } from 'lucide-react'
+import { LonghornVolume } from '../../../core/fluxTree/models/tree'
+import { robustnessColor } from '../../../core/fluxTree/constants/resources.const'
+import { formatBytes } from '../../shared/format'
+import { ROUTES } from '../../routes/routes.enum'
+import FilterListModal from './FilterListModal'
+import { useListFilter } from './useListFilter'
 
-const ROBUSTNESS = ["healthy", "degraded", "faulted"] as const;
-type Robustness = (typeof ROBUSTNESS)[number];
-
-function robustnessChipColor(
-  robustness: string,
-): "success" | "warning" | "danger" | "default" {
-  switch (robustness) {
-    case "healthy":
-      return "success";
-    case "degraded":
-      return "warning";
-    case "faulted":
-      return "danger";
-    default:
-      return "default";
-  }
-}
+const ROBUSTNESS = ['healthy', 'degraded', 'faulted'] as const
 
 type Props = {
-  isOpen: boolean;
-  onOpenChange: (isOpen: boolean) => void;
-  volumes: LonghornVolume[];
-  initialFilter?: Robustness;
-};
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+  volumes: LonghornVolume[]
+}
 
-const LonghornVolumesModal: React.FC<Props> = observer(
-  ({ isOpen, onOpenChange, volumes, initialFilter }) => {
-    const navigate = useNavigate();
+const ROBUSTNESS_ORDER: Record<string, number> = { faulted: 0, degraded: 1, healthy: 2 }
+const ROW_HEIGHT = 60
 
-    const [activeRobustness, setActiveRobustness] = useState<Set<string>>(
-      new Set(),
-    );
-    const [query, setQuery] = useState("");
+const LonghornVolumesModal: React.FC<Props> = observer(({ isOpen, onOpenChange, volumes }) => {
+  const navigate = useNavigate()
+  const filter = useListFilter(isOpen)
 
-    const volumesRef = useRef(volumes);
-    volumesRef.current = volumes;
-    const [frozenVolumes, setFrozenVolumes] = useState<LonghornVolume[]>([]);
+  const robustnessOf = (v: LonghornVolume) => v.metadata?.robustness ?? ''
+  const items = volumes
+    .filter((v) => filter.matches(robustnessOf(v), [v.name, v.namespace]))
+    .sort(
+      (a, b) => (ROBUSTNESS_ORDER[robustnessOf(a)] ?? 9) - (ROBUSTNESS_ORDER[robustnessOf(b)] ?? 9),
+    )
 
-    // Reset filters each time the modal opens, seeding the robustness filter
-    // from the count the user clicked.
-    useEffect(() => {
-      if (isOpen) {
-        setFrozenVolumes(volumesRef.current);
-        setActiveRobustness(
-          initialFilter ? new Set([initialFilter]) : new Set(),
-        );
-        setQuery("");
-      }
-    }, [isOpen, initialFilter]);
+  const openResource = (uid: string) => {
+    onOpenChange(false)
+    navigate(`${ROUTES.RESOURCE}/${uid}`)
+  }
 
-    const filteredVolumes = useMemo(() => {
-      const q = query.trim().toLowerCase();
-      const order: Record<string, number> = {
-        faulted: 0,
-        degraded: 1,
-        healthy: 2,
-      };
-      return frozenVolumes
-        .filter((v) => {
-          const robustness = v.metadata?.robustness ?? "";
-          if (activeRobustness.size > 0 && !activeRobustness.has(robustness))
-            return false;
-          if (
-            q &&
-            !v.name.toLowerCase().includes(q) &&
-            !(v.namespace?.toLowerCase().includes(q) ?? false)
-          )
-            return false;
-          return true;
-        })
-        .sort(
-          (a, b) =>
-            (order[a.metadata?.robustness ?? ""] ?? 9) -
-            (order[b.metadata?.robustness ?? ""] ?? 9),
-        );
-    }, [frozenVolumes, activeRobustness, query]);
+  return (
+    <FilterListModal
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      title="Longhorn Volumes"
+      filter={filter}
+      placeholder="Filter volumes…"
+      chips={ROBUSTNESS.map((r) => ({ key: r, label: r, color: robustnessColor(r) }))}
+      chipClassName="capitalize"
+      items={items}
+      total={volumes.length}
+      itemKey={(v) => v.uid}
+      rowHeight={ROW_HEIGHT}
+      emptyText="No volumes."
+      renderItem={(v) => {
+        const robustness = robustnessOf(v)
+        return (
+          <div className="flex items-start gap-3 px-4 py-2.5">
+            <Chip
+              size="sm"
+              color={robustnessColor(robustness)}
+              variant="soft"
+              className="flex-shrink-0 capitalize"
+            >
+              {robustness || '—'}
+            </Chip>
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => openResource(v.uid)}
+                className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:underline max-w-full"
+              >
+                <span className="truncate">{v.name}</span>
+                <ExternalLink className="w-3 h-3 flex-shrink-0" />
+              </button>
+              <p className="text-xs text-muted truncate">
+                {[
+                  v.metadata?.state,
+                  v.metadata?.size != null && formatBytes(v.metadata.size),
+                  v.metadata?.numberOfReplicas != null && `${v.metadata.numberOfReplicas} replicas`,
+                  v.metadata?.nodeID,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+        )
+      }}
+    />
+  )
+})
 
-    const toggleRobustness = (robustness: string) =>
-      setActiveRobustness((prev) => {
-        const next = new Set(prev);
-        if (next.has(robustness)) next.delete(robustness);
-        else next.add(robustness);
-        return next;
-      });
-
-    const openResource = (uid: string) => {
-      onOpenChange(false);
-      navigate(`${ROUTES.RESOURCE}/${uid}`);
-    };
-
-    return (
-      <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
-        <Modal.Container size="lg">
-          <Modal.Dialog>
-            <Modal.CloseTrigger className="absolute right-3 top-3 z-10" />
-            <ModalHeader className="flex items-center gap-2">
-              Longhorn Volumes
-              <span className="text-sm font-normal text-muted ml-1">
-                ({filteredVolumes.length}
-                {filteredVolumes.length !== frozenVolumes.length
-                  ? ` / ${frozenVolumes.length}`
-                  : ""}
-                )
-              </span>
-            </ModalHeader>
-            <ModalBody className="px-0 py-0 gap-0">
-              {/* Filters */}
-              <div className="flex flex-col gap-2 px-4 py-3 border-b border-border">
-                <div className="relative w-full">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" />
-                  <Input
-                    className="pl-8"
-                    placeholder="Filter volumes…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {ROBUSTNESS.map((robustness) => {
-                    const active = activeRobustness.has(robustness);
-                    return (
-                      <Chip
-                        key={robustness}
-                        size="sm"
-                        variant={active ? "primary" : "soft"}
-                        color={robustnessChipColor(robustness)}
-                        className="cursor-pointer capitalize"
-                        onClick={() => toggleRobustness(robustness)}
-                      >
-                        {robustness}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* List */}
-              {filteredVolumes.length === 0 ? (
-                <div className="text-center text-muted text-sm py-10">
-                  No volumes.
-                </div>
-              ) : (
-                <div className="overflow-y-auto" style={{ maxHeight: "60vh" }}>
-                  {filteredVolumes.map((v) => {
-                    const robustness = v.metadata?.robustness ?? "";
-                    return (
-                      <div
-                        key={v.uid}
-                        className="border-b border-border overflow-hidden"
-                      >
-                        <div className="flex items-start gap-3 px-4 py-2.5">
-                          <Chip
-                            size="sm"
-                            color={robustnessChipColor(robustness)}
-                            variant="soft"
-                            className="flex-shrink-0 capitalize"
-                          >
-                            {robustness || "—"}
-                          </Chip>
-                          <div className="min-w-0 flex-1">
-                            <button
-                              type="button"
-                              onClick={() => openResource(v.uid)}
-                              className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:underline max-w-full"
-                            >
-                              <span className="truncate">{v.name}</span>
-                              <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                            </button>
-                            <p className="text-xs text-muted truncate">
-                              {[
-                                v.metadata?.state,
-                                v.metadata?.size != null &&
-                                  formatBytes(v.metadata.size),
-                                v.metadata?.numberOfReplicas != null &&
-                                  `${v.metadata.numberOfReplicas} replicas`,
-                                v.metadata?.nodeID,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </ModalBody>
-          </Modal.Dialog>
-        </Modal.Container>
-      </Modal.Backdrop>
-    );
-  },
-);
-
-export default LonghornVolumesModal;
+export default LonghornVolumesModal

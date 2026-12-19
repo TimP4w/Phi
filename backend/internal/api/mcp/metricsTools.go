@@ -73,17 +73,13 @@ func writeSpecValue(sb *strings.Builder, label string, current float64, hasCurre
 }
 
 func (t *mcpTools) getResourceMetrics(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-	uid := getStringArg(req.GetArguments(), "uid")
-	if uid == "" {
-		return nil, fmt.Errorf("uid is required")
+	resource, errResult := t.requireResource(req)
+	if errResult != nil {
+		return errResult, nil
 	}
+	uid := resource.UID
 	if ok, msg := t.metricsReady(); !ok {
 		return mcplib.NewToolResultText(msg), nil
-	}
-
-	resource := t.store.GetResourceByUID(uid)
-	if resource == nil {
-		return nil, fmt.Errorf("resource not found: %s", uid)
 	}
 
 	usages, err := t.metricsSvc.GetCurrentUsage(ctx, []string{uid})

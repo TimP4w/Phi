@@ -1,22 +1,25 @@
 package prometheus
 
 import (
+	"cmp"
 	"fmt"
-	"os"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/timp4w/phi/internal/config"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/metrics"
 )
 
 const defaultPort = 9090
 
-// locator resolves the Prometheus base URL: env override first, otherwise
+// locator resolves the Prometheus base URL: configured override first, otherwise
 // well-known Services from the KubeStore cache. Results are cached for 30s
 // so a missing Prometheus is re-checked without hammering the store.
 type locator struct {
+	enabled   bool
+	url       string
 	store     kube.KubeStore
 	mu        sync.Mutex
 	cachedURL string
@@ -24,17 +27,16 @@ type locator struct {
 	cachedAt  time.Time
 }
 
-func newLocator(store kube.KubeStore) *locator {
-	return &locator{store: store}
+func newLocator(cfg config.Config, store kube.KubeStore) *locator {
+	return &locator{enabled: cfg.PrometheusEnabled, url: cfg.PrometheusURL, store: store}
 }
 
 func (l *locator) Resolve() (string, error) {
-	// Only the literal "false" (any case) disables; all other values mean enabled.
-	if strings.EqualFold(os.Getenv("PHI_PROMETHEUS_ENABLED"), "false") {
+	if !l.enabled {
 		return "", metrics.ErrDisabled
 	}
-	if url := os.Getenv("PHI_PROMETHEUS_URL"); url != "" {
-		return strings.TrimRight(url, "/"), nil
+	if l.url != "" {
+		return l.url, nil
 	}
 
 	l.mu.Lock()
@@ -48,28 +50,48 @@ func (l *locator) Resolve() (string, error) {
 }
 
 func (l *locator) discover() (string, error) {
+	var candidates []*kube.Resource
 	for _, r := range l.store.GetResources() {
-		if r.Kind == "Service" && isPrometheusService(r) {
-			return fmt.Sprintf("http://%s.%s.svc:%d", r.Name, r.Namespace, prometheusPort(r)), nil
+		if r.Kind == "Service" && (isWellKnownPrometheus(r) || isLabelledPrometheus(r)) {
+			candidates = append(candidates, r)
 		}
 	}
 	// Undiscovered maps to ErrDisabled: the integration simply stays off until
 	// a Prometheus service appears in the store or an URL is configured.
-	return "", fmt.Errorf("no prometheus service discovered in cluster: %w", metrics.ErrDisabled)
+	if len(candidates) == 0 {
+		return "", fmt.Errorf("no prometheus service discovered in cluster: %w", metrics.ErrDisabled)
+	}
+
+	best := slices.MinFunc(candidates, func(a, b *kube.Resource) int {
+		if known := isWellKnownPrometheus(a); known != isWellKnownPrometheus(b) {
+			if known {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+	})
+	return fmt.Sprintf("http://%s.%s.svc:%d", best.Name, best.Namespace, prometheusPort(best)), nil
 }
 
-// isPrometheusService recognises the Service fronting a Prometheus-compatible
-// HTTP API across the common packagings: the prometheus-operator (the
-// "prometheus-operated" headless Service or the app.kubernetes.io/name label,
-// also used by kube-prometheus-stack and the modern Helm chart) and the legacy
-// "app" label / chart Service names. Other PromQL-speaking backends (Thanos,
+// isWellKnownPrometheus matches the Service names used by the prometheus-operator,
+// kube-prometheus and the Helm chart. Other PromQL-speaking backends (Thanos,
 // Mimir, VictoriaMetrics) are reached via PHI_PROMETHEUS_URL.
-func isPrometheusService(r *kube.Resource) bool {
-	if r.Labels["app.kubernetes.io/name"] == "prometheus" || r.Labels["app"] == "prometheus" {
-		return true
-	}
+func isWellKnownPrometheus(r *kube.Resource) bool {
 	switch r.Name {
 	case "prometheus-operated", "prometheus-k8s", "prometheus-server":
+		return true
+	}
+	return false
+}
+
+func isLabelledPrometheus(r *kube.Resource) bool {
+	if r.Labels["app.kubernetes.io/name"] != "prometheus" && r.Labels["app"] != "prometheus" {
+		return false
+	}
+	// The legacy chart labels Alertmanager, node-exporter and pushgateway "app: prometheus" too.
+	switch cmp.Or(r.Labels["app.kubernetes.io/component"], r.Labels["component"]) {
+	case "", "server", "prometheus":
 		return true
 	}
 	return false

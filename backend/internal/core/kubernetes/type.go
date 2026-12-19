@@ -155,14 +155,11 @@ type ServicePort struct {
 
 // clone returns a deep copy so a stored Resource never shares backing storage.
 func (s ServiceMetadata) clone() ServiceMetadata {
-	out := ServiceMetadata{Type: s.Type}
-	out.ClusterIPs = append([]string(nil), s.ClusterIPs...)
-	out.ExternalIPs = append([]string(nil), s.ExternalIPs...)
-	out.Ports = append([]ServicePort(nil), s.Ports...)
-	if s.Selector != nil {
-		out.Selector = make(map[string]string, len(s.Selector))
-		maps.Copy(out.Selector, s.Selector)
-	}
+	out := s
+	out.ClusterIPs = slices.Clone(s.ClusterIPs)
+	out.ExternalIPs = slices.Clone(s.ExternalIPs)
+	out.Ports = slices.Clone(s.Ports)
+	out.Selector = maps.Clone(s.Selector)
 	return out
 }
 
@@ -203,17 +200,15 @@ type RouteParentRef struct {
 }
 
 func (r RouteMetadata) clone() RouteMetadata {
-	return RouteMetadata{
-		Class:          r.Class,
-		Hostnames:      append([]string(nil), r.Hostnames...),
-		BackendRefs:    append([]BackendRef(nil), r.BackendRefs...),
-		ParentRefs:     append([]RouteParentRef(nil), r.ParentRefs...),
-		Addresses:      append([]string(nil), r.Addresses...),
-		TLSSecretRefs:  append([]string(nil), r.TLSSecretRefs...),
-		MiddlewareRefs: append([]string(nil), r.MiddlewareRefs...),
-		EntryPoints:    append([]string(nil), r.EntryPoints...),
-		TLSEnabled:     r.TLSEnabled,
-	}
+	out := r
+	out.Hostnames = slices.Clone(r.Hostnames)
+	out.BackendRefs = slices.Clone(r.BackendRefs)
+	out.ParentRefs = slices.Clone(r.ParentRefs)
+	out.Addresses = slices.Clone(r.Addresses)
+	out.TLSSecretRefs = slices.Clone(r.TLSSecretRefs)
+	out.MiddlewareRefs = slices.Clone(r.MiddlewareRefs)
+	out.EntryPoints = slices.Clone(r.EntryPoints)
+	return out
 }
 
 // EndpointSliceMetadata carries the Service→Pod backing of a discovery.k8s.io/v1 EndpointSlice.
@@ -230,10 +225,9 @@ type EndpointTarget struct {
 }
 
 func (e EndpointSliceMetadata) clone() EndpointSliceMetadata {
-	return EndpointSliceMetadata{
-		ServiceName: e.ServiceName,
-		Endpoints:   append([]EndpointTarget(nil), e.Endpoints...),
-	}
+	out := e
+	out.Endpoints = slices.Clone(e.Endpoints)
+	return out
 }
 
 // GatewayMetadata carries the entrypoint-relevant fields of a Gateway API Gateway.
@@ -253,12 +247,11 @@ type GatewayListener struct {
 }
 
 func (g GatewayMetadata) clone() GatewayMetadata {
-	return GatewayMetadata{
-		GatewayClassName: g.GatewayClassName,
-		Addresses:        append([]string(nil), g.Addresses...),
-		Listeners:        append([]GatewayListener(nil), g.Listeners...),
-		TLSSecretRefs:    append([]string(nil), g.TLSSecretRefs...),
-	}
+	out := g
+	out.Addresses = slices.Clone(g.Addresses)
+	out.Listeners = slices.Clone(g.Listeners)
+	out.TLSSecretRefs = slices.Clone(g.TLSSecretRefs)
+	return out
 }
 
 // NetworkPolicyPort is a single port (or port range) a NetworkPolicy rule allows.
@@ -282,23 +275,12 @@ type NetworkPolicyRule struct {
 }
 
 func (r NetworkPolicyRule) clone() NetworkPolicyRule {
-	out := NetworkPolicyRule{
-		Ports: append([]NetworkPolicyPort(nil), r.Ports...),
-	}
-	if r.Peers != nil {
-		out.Peers = make([]NetworkPolicyPeer, len(r.Peers))
-		for i, p := range r.Peers {
-			cp := NetworkPolicyPeer{IPBlock: p.IPBlock}
-			if p.PodSelector != nil {
-				cp.PodSelector = make(map[string]string, len(p.PodSelector))
-				maps.Copy(cp.PodSelector, p.PodSelector)
-			}
-			if p.NamespaceSelector != nil {
-				cp.NamespaceSelector = make(map[string]string, len(p.NamespaceSelector))
-				maps.Copy(cp.NamespaceSelector, p.NamespaceSelector)
-			}
-			out.Peers[i] = cp
-		}
+	out := r
+	out.Ports = slices.Clone(r.Ports)
+	out.Peers = slices.Clone(r.Peers)
+	for i, p := range out.Peers {
+		out.Peers[i].PodSelector = maps.Clone(p.PodSelector)
+		out.Peers[i].NamespaceSelector = maps.Clone(p.NamespaceSelector)
 	}
 	return out
 }
@@ -314,26 +296,16 @@ type NetworkPolicyMetadata struct {
 }
 
 func (n NetworkPolicyMetadata) clone() NetworkPolicyMetadata {
-	out := NetworkPolicyMetadata{
-		PolicyTypes:  append([]string(nil), n.PolicyTypes...),
-		IngressRules: n.IngressRules,
-		EgressRules:  n.EgressRules,
+	out := n
+	out.PolicyTypes = slices.Clone(n.PolicyTypes)
+	out.Ingress = slices.Clone(n.Ingress)
+	out.Egress = slices.Clone(n.Egress)
+	out.PodSelector = maps.Clone(n.PodSelector)
+	for i, r := range out.Ingress {
+		out.Ingress[i] = r.clone()
 	}
-	if n.PodSelector != nil {
-		out.PodSelector = make(map[string]string, len(n.PodSelector))
-		maps.Copy(out.PodSelector, n.PodSelector)
-	}
-	if n.Ingress != nil {
-		out.Ingress = make([]NetworkPolicyRule, len(n.Ingress))
-		for i, r := range n.Ingress {
-			out.Ingress[i] = r.clone()
-		}
-	}
-	if n.Egress != nil {
-		out.Egress = make([]NetworkPolicyRule, len(n.Egress))
-		for i, r := range n.Egress {
-			out.Egress[i] = r.clone()
-		}
+	for i, r := range out.Egress {
+		out.Egress[i] = r.clone()
 	}
 	return out
 }
@@ -344,14 +316,12 @@ type ProxyMetadata struct {
 }
 
 func (p ProxyMetadata) clone() ProxyMetadata {
-	if p.EntrypointMiddlewares == nil {
-		return ProxyMetadata{}
+	out := p
+	out.EntrypointMiddlewares = maps.Clone(p.EntrypointMiddlewares)
+	for k, v := range out.EntrypointMiddlewares {
+		out.EntrypointMiddlewares[k] = slices.Clone(v)
 	}
-	out := make(map[string][]string, len(p.EntrypointMiddlewares))
-	for k, v := range p.EntrypointMiddlewares {
-		out[k] = append([]string(nil), v...)
-	}
-	return ProxyMetadata{EntrypointMiddlewares: out}
+	return out
 }
 
 // CertificateMetadata carries the debugging-relevant status of a cert-manager Certificate.
@@ -365,7 +335,7 @@ type CertificateMetadata struct {
 
 func (c CertificateMetadata) clone() CertificateMetadata {
 	out := c
-	out.DNSNames = append([]string(nil), c.DNSNames...)
+	out.DNSNames = slices.Clone(c.DNSNames)
 	return out
 }
 
@@ -414,7 +384,7 @@ type Container struct {
 // clone returns a deep copy so a stored Resource never shares backing storage.
 func (p PodMetadata) clone() PodMetadata {
 	out := PodMetadata{Phase: p.Phase, Image: p.Image}
-	out.Containers = append([]Container(nil), p.Containers...)
+	out.Containers = slices.Clone(p.Containers)
 	return out
 }
 
@@ -425,11 +395,17 @@ type HelmReleaseMetadata struct {
 }
 
 type KustomizationMetadata struct {
-	Path                  string    `json:"path,omitempty"`
-	SourceRef             SourceRef `json:"sourceRef,omitempty"`
-	LastAppliedRevision   string    `json:"lastAppliedRevision,omitempty"`
-	LastAttemptedRevision string    `json:"lastAttemptedRevision,omitempty"`
-	DependsOn             []string  `json:"dependsOn,omitempty"`
+	Path                  string          `json:"path,omitempty"`
+	SourceRef             SourceRef       `json:"sourceRef,omitempty"`
+	LastAppliedRevision   string          `json:"lastAppliedRevision,omitempty"`
+	LastAttemptedRevision string          `json:"lastAttemptedRevision,omitempty"`
+	DependsOn             []DependencyRef `json:"dependsOn,omitempty"`
+}
+
+// DependencyRef points at another Kustomization; Namespace is always set.
+type DependencyRef struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 func (k KustomizationMetadata) clone() KustomizationMetadata {
@@ -484,7 +460,7 @@ type PVMetadata struct {
 
 func (p PVMetadata) clone() PVMetadata {
 	out := p
-	out.AccessModes = append([]string(nil), p.AccessModes...)
+	out.AccessModes = slices.Clone(p.AccessModes)
 	return out
 }
 
@@ -582,6 +558,8 @@ const (
 	KustomizationNamespaceLabel string = "kustomize.toolkit.fluxcd.io/namespace"
 	HelmNameLabel               string = "helm.toolkit.fluxcd.io/name"
 	HelmNamespaceLabel          string = "helm.toolkit.fluxcd.io/namespace"
+	ReconcileRequestAnnotation  string = "reconcile.fluxcd.io/requestedAt"
+	ForceRequestAnnotation      string = "reconcile.fluxcd.io/forceAt"
 )
 
 type Condition struct {
@@ -616,10 +594,8 @@ Original version: https://github.com/ahmetb/kubectl-tree/blob/8c32ac5fddbb59972a
 */
 
 type ApiResource struct {
-	SingularName string
-	Kind         string
-	Name         string
-	ShortNames   []string
-	Group        string
-	Version      string
+	Kind    string
+	Name    string
+	Group   string
+	Version string
 }

@@ -1,6 +1,7 @@
 package realtimeusecases
 
 import (
+	"context"
 	"net/http"
 
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
@@ -56,7 +57,7 @@ func NewUpgradeConnectionUseCase(p UpgradeConnectionUseCaseParams) shared.UseCas
 	return uc
 }
 
-func (uc *UpgradeConnectionUseCase) Execute(input UpgradeConnectionInput) (bool, error) {
+func (uc *UpgradeConnectionUseCase) Execute(_ context.Context, input UpgradeConnectionInput) (bool, error) {
 	_, err := uc.realtimeService.Upgrade(input.W, input.R)
 	if err != nil {
 		uc.logger.WithError(err).Error("Error upgrading the connection")

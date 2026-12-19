@@ -1,96 +1,54 @@
-import { injectable } from 'inversify';
+import { injectable } from "inversify";
 import { HttpService } from "../../../../../core/http/services/http.service";
 import { env } from "../../../../../core/shared/env";
 import logger from "../../../../../core/shared/logger";
 
-function isEmptyBody(response: Response): boolean {
-  return response.status === 204 || response.headers.get("Content-Length") === "0";
-}
-
-function hasJsonContentType(response: Response): boolean {
-  const contentType = response.headers.get("Content-Type");
-  return contentType !== null && contentType.includes("application/json");
+function hasJsonBody(response: Response): boolean {
+  if (response.status === 204 || response.headers.get("Content-Length") === "0") return false;
+  return response.headers.get("Content-Type")?.includes("application/json") ?? false;
 }
 
 @injectable()
 class HttpServiceImpl implements HttpService {
-  async get<T>(path: string): Promise<T> {
-    const url = `${env.API_URL}${path}`;
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
-      }
-      return response.json();
-    } catch (error) {
-      logger.error(`Failed to fetch data from ${url}`, error);
-      throw error;
-    }
-
+  get<T>(path: string): Promise<T> {
+    return this.request(path, undefined, (response) => response.json());
   }
 
-  async getYAML(path: string): Promise<string> {
-    const url = `${env.API_URL}${path}`;
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
-      }
+  getYAML(path: string): Promise<string> {
+    return this.request(path, undefined, (response, url) => {
       const contentType = response.headers.get("Content-Type");
-      if (contentType && contentType.includes("application/x-yaml")) {
-        return response.text();
-      } else {
+      if (!contentType?.includes("application/x-yaml")) {
         throw new Error(`Expected YAML response from ${url}, but got ${contentType}`);
       }
-    } catch (error) {
-      logger.error(`Failed to fetch data from ${url}`, error);
-      throw error;
-    }
-
+      return response.text();
+    });
   }
 
-  async post<I, T>(path: string, data: I): Promise<T> {
+  patch<I, T>(path: string, data: I): Promise<T> {
+    const init: RequestInit = {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    };
+    return this.request(path, init, (response) =>
+      hasJsonBody(response) ? response.json() : (undefined as T),
+    );
+  }
+
+  private async request<T>(
+    path: string,
+    init: RequestInit | undefined,
+    parse: (response: Response, url: string) => Promise<T> | T,
+  ): Promise<T> {
     const url = `${env.API_URL}${path}`;
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(data),
-      });
+      const response = await fetch(url, init);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
       }
-      if (isEmptyBody(response) || !hasJsonContentType(response)) {
-        return undefined as T;
-      }
-      return response.json();
+      return await parse(response, url);
     } catch (error) {
-      logger.error(`Failed to send POST request to ${url}`, error);
-      throw error;
-    }
-  }
-
-  async patch<I, T>(path: string, data: I): Promise<T> {
-    const url = `${env.API_URL}${path}`;
-    try {
-      const response = await fetch(url, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText} for ${url}`);
-      }
-      if (isEmptyBody(response) || !hasJsonContentType(response)) {
-        return undefined as T;
-      }
-      return response.json();
-    } catch (error) {
-      logger.error(`Failed to send PATCH request to ${url}`, error);
+      logger.error(`${init?.method ?? "GET"} ${url} failed`, error);
       throw error;
     }
   }

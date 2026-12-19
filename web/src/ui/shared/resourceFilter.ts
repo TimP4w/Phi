@@ -5,19 +5,18 @@ export type ResourceFilter = {
   kinds: string[];
 };
 
+export function hasActiveResourceFilter(filter?: ResourceFilter): filter is ResourceFilter {
+  return !!filter && (filter.statuses.length > 0 || filter.kinds.length > 0);
+}
+
 export function nodeMatchesFilter(node: KubeResource, filter: ResourceFilter): boolean {
   const statusMatch = filter.statuses.length === 0 || filter.statuses.includes(node.status);
   const kindMatch = filter.kinds.length === 0 || filter.kinds.includes(node.kind);
   return statusMatch && kindMatch;
 }
 
-export function subtreeHasMatch(node: KubeResource, filter: ResourceFilter): boolean {
-  if (nodeMatchesFilter(node, filter)) return true;
-  return (node.children ?? []).some((child) => subtreeHasMatch(child, filter));
-}
-
 // One O(n) post-order pass collecting every UID whose subtree (inclusive) holds a
-// match. ResourceTree renders recursively, so a per-node subtreeHasMatch would be
+// match. ResourceTree renders recursively, so a per-node subtree search would be
 // O(n²); precomputing this set once and testing membership keeps tree filtering linear.
 export function collectMatchingSubtrees(
   root: KubeResource,

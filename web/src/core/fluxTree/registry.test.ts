@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lookupCtor, lookupIcon } from "./registry";
+import { lookupCtor } from "./registry";
 import { KubeResource, Kustomization, Node, LonghornNode } from "./models/tree";
 import { makeDto } from "../../test/fixtures";
 
@@ -19,16 +19,6 @@ describe("lookupCtor", () => {
 
   it("returns undefined for an unregistered kind", () => {
     expect(lookupCtor({ kind: "Unicorn" })).toBeUndefined();
-  });
-});
-
-describe("lookupIcon", () => {
-  it("returns an icon node for a kind registered with one", () => {
-    expect(lookupIcon({ group: "", kind: "Pod" })).toBeDefined();
-  });
-
-  it("returns undefined for a kind with no icon", () => {
-    expect(lookupIcon({ kind: "Unicorn" })).toBeUndefined();
   });
 });
 

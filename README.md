@@ -39,15 +39,35 @@ Recently it has moved to an "agentic" supported development, since it does what 
 - Longhorn integration: show disk usage
 - Command Palette - Find the resource you're looking for easily
 
+## MCP server
+
+The backend serves an MCP endpoint over streamable HTTP at `http://<host>:8080/mcp`, for example:
+
+```sh
+claude mcp add --transport http phi http://localhost:8080/mcp
+```
+
+| Tool | What it does |
+|------|--------------|
+| `list_resources` | List resources, filtered by namespace, kind or status |
+| `get_resource` | YAML, conditions, events and metadata of a resource |
+| `get_tree` | Dependency tree below a resource |
+| `diagnose_resource` | Failing conditions, error events and parent status |
+| `get_events` | Recent cluster events |
+| `get_resource_metrics` | CPU and memory usage against requests and limits (needs Prometheus) |
+| `get_node_usage` | CPU and memory usage per node (needs Prometheus) |
+| `reconcile_resource`, `suspend_resource`, `resume_resource` | **Change the cluster:** trigger, suspend or resume a Flux resource |
+
+There is no authentication: anyone who can reach the port can use every tool.
 
 ## Local Development
 
 Prerequisites:
 
-- go (1.22.6)
-- node (20.15.1)
+- go (1.27+)
+- node (22.13+)
 - yarn (1.22.22)
-- mockery (2.53.3)
+- mockery (v3)
 
 This repo also provides a `direnv` ready `flake.nix` for `NixOS` to setup the dependencies automatically in the shell (just `direnv allow`)
 

@@ -4,14 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { DescribeTab } from "./DescribeTab";
 import { renderWithProviders } from "../../../test/render";
 
-const describeYaml = `
-object:
-  metadata:
-    name: web
-    managedFields:
-      - manager: kubectl
-  spec:
-    replicas: 1
+const describeYaml = `metadata:
+  name: web-describe
+spec:
+  replicas: 1
 `;
 
 describe("DescribeTab", () => {
@@ -25,10 +21,9 @@ describe("DescribeTab", () => {
     expect(screen.getByText("No resource definition")).toBeInTheDocument();
   });
 
-  it("renders the YAML with managedFields stripped", () => {
+  it("renders the YAML as received", () => {
     renderWithProviders(<DescribeTab describe={describeYaml} />);
-    // managedFields is removed before display.
-    expect(screen.queryByText(/managedFields/)).not.toBeInTheDocument();
+    expect(screen.getByText(/web-describe/)).toBeInTheDocument();
     expect(screen.getByText("Copy")).toBeInTheDocument();
   });
 
@@ -37,7 +32,7 @@ describe("DescribeTab", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     renderWithProviders(<DescribeTab describe={describeYaml} />);
     await userEvent.click(screen.getByText("Copy"));
-    expect(writeText).toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledWith(describeYaml);
     await waitFor(() => expect(screen.getByText("Copied!")).toBeInTheDocument());
   });
 });

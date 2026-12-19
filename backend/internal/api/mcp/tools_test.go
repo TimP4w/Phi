@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"github.com/stretchr/testify/mock"
 	"testing"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -12,6 +13,16 @@ import (
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
 	mocks "github.com/timp4w/phi/internal/testing/testdata"
 )
+
+// assertToolError asserts a tool reported failure to the caller as an error
+// result rather than a Go error (which mcp-go would surface as a JSON-RPC
+// internal error).
+func assertToolError(t *testing.T, result *mcplib.CallToolResult, err error, substr string) {
+	t.Helper()
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	assert.Contains(t, result.Content[0].(mcplib.TextContent).Text, substr)
+}
 
 func TestListResources_NoFilter(t *testing.T) {
 	store := mocks.NewKubeStore(t)
@@ -75,7 +86,7 @@ func TestGetResource_Success(t *testing.T) {
 	}
 	store.On("GetResourceByUID", "ks-uid").Return(res)
 	store.On("GetEventsByResourceUID", "ks-uid").Return([]kube.Event(nil))
-	yamlUC.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "ks-uid"}).
+	yamlUC.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "ks-uid"}).
 		Return([]byte("apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\n"), nil)
 
 	tools := &mcpTools{store: store, getResourceYAML: yamlUC}
@@ -97,18 +108,18 @@ func TestGetResource_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.getResource(context.Background(), req)
+	result, err := tools.getResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestGetResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.getResource(context.Background(), req)
+	result, err := tools.getResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestGetTree_Success(t *testing.T) {
@@ -144,9 +155,9 @@ func TestGetTree_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.getTree(context.Background(), req)
+	result, err := tools.getTree(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestDiagnoseResource_WithFailures(t *testing.T) {
@@ -182,6 +193,50 @@ func TestDiagnoseResource_WithFailures(t *testing.T) {
 	assert.Contains(t, text, "GitRepository/flux-system")
 }
 
+func diagnose(t *testing.T, res *kube.Resource) string {
+	t.Helper()
+	store := mocks.NewKubeStore(t)
+	store.On("GetResourceByUID", res.UID).Return(res)
+	store.On("GetEventsByResourceUID", res.UID).Return([]kube.Event(nil))
+	tools := &mcpTools{store: store}
+	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": res.UID}}}
+
+	result, err := tools.diagnoseResource(context.Background(), req)
+
+	require.NoError(t, err)
+	return result.Content[0].(mcplib.TextContent).Text
+}
+
+func TestDiagnoseResource_HealthyNodeHasNoFailingConditions(t *testing.T) {
+	text := diagnose(t, &kube.Resource{
+		UID: "node-uid", Kind: "Node", Name: "worker-1", Status: kube.StatusSuccess,
+		Conditions: []kube.Condition{
+			{Type: "Ready", Status: "True", Reason: "KubeletReady"},
+			{Type: "MemoryPressure", Status: "False", Reason: "KubeletHasSufficientMemory"},
+			{Type: "DiskPressure", Status: "False", Reason: "KubeletHasNoDiskPressure"},
+			{Type: "PIDPressure", Status: "False", Reason: "KubeletHasSufficientPID"},
+			{Type: "NetworkUnavailable", Status: "False", Reason: "RouteCreated"},
+		},
+	})
+
+	assert.Contains(t, text, "No failing conditions.")
+	assert.NotContains(t, text, "MemoryPressure")
+}
+
+func TestDiagnoseResource_NegativePolarityTrueIsFailing(t *testing.T) {
+	text := diagnose(t, &kube.Resource{
+		UID: "ks-uid", Kind: "Kustomization", Name: "my-app", Status: kube.StatusFailed,
+		Conditions: []kube.Condition{
+			{Type: "Ready", Status: "True", Reason: "ReconciliationSucceeded"},
+			{Type: "Stalled", Status: "True", Reason: "DependencyNotReady"},
+		},
+	})
+
+	assert.Contains(t, text, "Failing Conditions:")
+	assert.Contains(t, text, "Stalled: True")
+	assert.NotContains(t, text, "Ready: True")
+}
+
 func TestDiagnoseResource_NotFound(t *testing.T) {
 	store := mocks.NewKubeStore(t)
 	store.On("GetResourceByUID", "missing").Return((*kube.Resource)(nil))
@@ -189,14 +244,14 @@ func TestDiagnoseResource_NotFound(t *testing.T) {
 	tools := &mcpTools{store: store}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.diagnoseResource(context.Background(), req)
+	result, err := tools.diagnoseResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "resource not found")
+	assertToolError(t, result, err, "resource not found")
 }
 
 func TestGetEvents_NoFilter(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
 		{Reason: "ReconcileFailed", Message: "failed", Namespace: "default", Name: "my-app"},
 		{Reason: "Pulled", Message: "image pulled", Namespace: "default", Name: "other"},
 	}, nil)
@@ -214,7 +269,7 @@ func TestGetEvents_NoFilter(t *testing.T) {
 
 func TestGetEvents_NamespaceFilter(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
 		{Reason: "ReconcileFailed", Message: "failed", Namespace: "default", Name: "my-app"},
 		{Reason: "Pulled", Message: "image pulled", Namespace: "infra", Name: "other"},
 	}, nil)
@@ -232,7 +287,7 @@ func TestGetEvents_NamespaceFilter(t *testing.T) {
 
 func TestGetEvents_ServiceError(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), fmt.Errorf("k8s unavailable"))
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), fmt.Errorf("k8s unavailable"))
 
 	tools := &mcpTools{getEventsUC: eventsUC}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
@@ -244,7 +299,7 @@ func TestGetEvents_ServiceError(t *testing.T) {
 
 func TestReconcileResource_Success(t *testing.T) {
 	reconcileUC := mocks.NewUseCase[kubernetesusecases.ReconcileInput, struct{}](t)
-	reconcileUC.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "ks-uid"}).
+	reconcileUC.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{reconcileUC: reconcileUC}
@@ -258,29 +313,29 @@ func TestReconcileResource_Success(t *testing.T) {
 
 func TestReconcileResource_NotFound(t *testing.T) {
 	reconcileUC := mocks.NewUseCase[kubernetesusecases.ReconcileInput, struct{}](t)
-	reconcileUC.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "missing"}).
+	reconcileUC.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "missing"}).
 		Return(struct{}{}, fmt.Errorf("resource with uid missing not found"))
 
 	tools := &mcpTools{reconcileUC: reconcileUC}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{"uid": "missing"}}}
 
-	_, err := tools.reconcileResource(context.Background(), req)
+	result, err := tools.reconcileResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "not found")
+	assertToolError(t, result, err, "not found")
 }
 
 func TestReconcileResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.reconcileResource(context.Background(), req)
+	result, err := tools.reconcileResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestSuspendResource_Success(t *testing.T) {
 	suspendUC := mocks.NewUseCase[kubernetesusecases.SuspendUseCaseInput, struct{}](t)
-	suspendUC.On("Execute", kubernetesusecases.SuspendUseCaseInput{UID: "ks-uid"}).
+	suspendUC.On("Execute", mock.Anything, kubernetesusecases.SuspendUseCaseInput{UID: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{suspendUC: suspendUC}
@@ -296,14 +351,14 @@ func TestSuspendResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.suspendResource(context.Background(), req)
+	result, err := tools.suspendResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }
 
 func TestResumeResource_Success(t *testing.T) {
 	resumeUC := mocks.NewUseCase[kubernetesusecases.ResumeUseCaseInput, struct{}](t)
-	resumeUC.On("Execute", kubernetesusecases.ResumeUseCaseInput{UID: "ks-uid"}).
+	resumeUC.On("Execute", mock.Anything, kubernetesusecases.ResumeUseCaseInput{UID: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{resumeUC: resumeUC}
@@ -319,7 +374,7 @@ func TestResumeResource_MissingUID(t *testing.T) {
 	tools := &mcpTools{}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
 
-	_, err := tools.resumeResource(context.Background(), req)
+	result, err := tools.resumeResource(context.Background(), req)
 
-	assert.ErrorContains(t, err, "uid is required")
+	assertToolError(t, result, err, "uid is required")
 }

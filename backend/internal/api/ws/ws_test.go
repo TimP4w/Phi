@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,7 +34,7 @@ func TestResourceWSController_HandleWatchLogs(t *testing.T) {
 	handler, ok := listeners[realtime.START_WATCH_LOGS]
 	assert.True(t, ok, "controller must register a START_WATCH_LOGS listener")
 
-	uc.On("Execute", kubernetesusecases.WatchLogsUseCaseInput{
+	uc.On("Execute", mock.Anything, kubernetesusecases.WatchLogsUseCaseInput{
 		ClientID:   "client-1",
 		ResourceID: "pod-uid",
 	}).Return(struct{}{}, nil)
@@ -41,6 +42,33 @@ func TestResourceWSController_HandleWatchLogs(t *testing.T) {
 	handler(realtime.Message{ClientId: "client-1", Message: "pod-uid"})
 
 	uc.AssertExpectations(t)
+}
+
+func TestResourceWSController_HandleStopWatchLogs(t *testing.T) {
+	uc := mocks.NewUseCase[kubernetesusecases.WatchLogsUseCaseInput, struct{}](t)
+	rt := mocks.NewRealtimeService(t)
+	listeners := captureListeners(rt)
+	NewResourceWSController(uc, rt)
+	uc.On("Execute", mock.Anything, kubernetesusecases.WatchLogsUseCaseInput{ClientID: "client-1", Stop: true}).
+		Return(struct{}{}, nil).Once()
+
+	listeners[realtime.STOP_WATCH_LOGS](realtime.Message{ClientId: "client-1"})
+}
+
+func TestResourceWSController_InvalidPayloadIsDropped(t *testing.T) {
+	for _, payload := range []any{nil, 42, map[string]any{"uid": "pod-uid"}, ""} {
+		t.Run(fmt.Sprintf("%T", payload), func(t *testing.T) {
+			uc := mocks.NewUseCase[kubernetesusecases.WatchLogsUseCaseInput, struct{}](t)
+			rt := mocks.NewRealtimeService(t)
+			listeners := captureListeners(rt)
+			NewResourceWSController(uc, rt)
+
+			assert.NotPanics(t, func() {
+				listeners[realtime.START_WATCH_LOGS](realtime.Message{ClientId: "client-1", Message: payload})
+			})
+			uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestMetricsWSController_ValidStartSubscription(t *testing.T) {
@@ -53,8 +81,8 @@ func TestMetricsWSController_ValidStartSubscription(t *testing.T) {
 	start := listeners[realtime.START_WATCH_METRICS]
 	assert.NotNil(t, start)
 
-	uc.On("Execute", metricsusecases.WatchMetricsInput{
-		Channel:  "cpu",
+	uc.On("Execute", mock.Anything, metricsusecases.WatchMetricsInput{
+		Channel:  metricsusecases.ChannelTree,
 		ClientID: "client-1",
 		Action:   metricsusecases.ActionStart,
 	}).Return(struct{}{}, nil)
@@ -62,27 +90,49 @@ func TestMetricsWSController_ValidStartSubscription(t *testing.T) {
 	// Payload arrives as the decoded map[string]any it would over the wire.
 	start(realtime.Message{
 		ClientId: "client-1",
-		Message:  map[string]any{"channel": "cpu"},
+		Message:  map[string]any{"channel": metricsusecases.ChannelTree},
 	})
 
 	uc.AssertExpectations(t)
 }
 
-func TestMetricsWSController_EmptyChannelIsDropped(t *testing.T) {
+func TestMetricsWSController_UnknownChannelIsDropped(t *testing.T) {
+	for _, channel := range []string{"", "cpu"} {
+		t.Run(fmt.Sprintf("%q", channel), func(t *testing.T) {
+			uc := mocks.NewUseCase[metricsusecases.WatchMetricsInput, struct{}](t)
+			rt := mocks.NewRealtimeService(t)
+			listeners := captureListeners(rt)
+			NewMetricsWSController(uc, rt)
+
+			// No Execute expectation: an unknown channel must not reach the use
+			// case, or it would register a junk subscription the ticker serves
+			// until disconnect.
+			listeners[realtime.START_WATCH_METRICS](realtime.Message{
+				ClientId: "client-1",
+				Message:  map[string]any{"channel": channel},
+			})
+
+			uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestMetricsWSController_TooManyUIDsIsDropped(t *testing.T) {
 	uc := mocks.NewUseCase[metricsusecases.WatchMetricsInput, struct{}](t)
 	rt := mocks.NewRealtimeService(t)
 	listeners := captureListeners(rt)
-
 	NewMetricsWSController(uc, rt)
 
-	// No Execute expectation: an empty channel must not reach the use case, or it
-	// would register a junk subscription the ticker serves until disconnect.
+	uids := make([]any, maxSubscriptionUIDs+1)
+	for i := range uids {
+		uids[i] = fmt.Sprintf("uid-%d", i)
+	}
 	listeners[realtime.START_WATCH_METRICS](realtime.Message{
 		ClientId: "client-1",
-		Message:  map[string]any{"channel": ""},
+		Message:  map[string]any{"channel": metricsusecases.ChannelTree, "uids": uids},
 	})
 
-	uc.AssertNotCalled(t, "Execute", mock.Anything)
+	uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 }
 
 func TestMetricsWSController_InvalidPayloadIsDropped(t *testing.T) {
@@ -98,5 +148,5 @@ func TestMetricsWSController_InvalidPayloadIsDropped(t *testing.T) {
 		Message:  "not-an-object",
 	})
 
-	uc.AssertNotCalled(t, "Execute", mock.Anything)
+	uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 }

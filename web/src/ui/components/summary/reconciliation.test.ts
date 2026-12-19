@@ -60,7 +60,7 @@ describe("computeReconciliation", () => {
     expect(r.label).toBe("1 failed · 1 reconciling");
   });
 
-  it("counts both pending and warning apps as reconciling", () => {
+  it("separates degraded apps from reconciling ones", () => {
     const root = withChildren(kubeResource({ kind: "Cluster" }), [
       kustomization({ status: "pending" }),
       kustomization({ status: "warning" }),
@@ -68,9 +68,10 @@ describe("computeReconciliation", () => {
 
     const r = computeReconciliation(root);
 
-    expect(r.reconciling).toBe(2);
+    expect(r.reconciling).toBe(1);
+    expect(r.degraded).toBe(1);
     expect(r.tone).toBe("warning");
-    expect(r.label).toBe("2 reconciling");
+    expect(r.label).toBe("1 degraded · 1 reconciling");
   });
 
   it("surfaces a failed source when no apps have failed", () => {

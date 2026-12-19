@@ -4,55 +4,19 @@ import (
 	"go.uber.org/zap"
 )
 
-// Component represents a logical part of the application
-type Component string
-
-const (
-	// Server component for server-related logs
-	Server Component = "server"
-	// Kubernetes component for Kubernetes-related logs
-	Kubernetes Component = "kubernetes"
-	// TreeService component for tree service logs
-	TreeService Component = "tree-service"
-	// WebSocket component for websocket-related logs
-	WebSocket Component = "websocket"
-	// API component for API-related logs
-	API Component = "api"
-	// Core component for core functionality logs
-	Core Component = "core"
-	// Discovery component for discovery-related logs
-	Discovery Component = "discovery"
-)
-
 type LogField string
 
 const (
-	// ResourceUID for resource UID
-	ResourceUID LogField = "resource_uid"
-	// ResourceKind for resource kind
-	ResourceKind LogField = "resource_kind"
-	// ResourceName for resource name
-	ResourceName LogField = "resource_name"
-	// ResourceNamespace for resource namespace
+	ResourceUID       LogField = "resource_uid"
+	ResourceKind      LogField = "resource_kind"
+	ResourceName      LogField = "resource_name"
 	ResourceNamespace LogField = "resource_namespace"
-	// ClientID for websocket client identifier
-	ClientID LogField = "client_id"
-	// Error for error message
-	Error LogField = "error"
-	// Duration for operation duration
-	Duration LogField = "duration_ms"
+	ClientID          LogField = "client_id"
+	Error             LogField = "error"
 )
 
-// PhiLogger represents a logger for a specific component
 type PhiLogger struct {
 	*zap.SugaredLogger
-}
-
-// NewPhiLogger creates a new component logger
-func NewPhiLogger() *PhiLogger {
-	return &PhiLogger{
-		SugaredLogger: getLogger(),
-	}
 }
 
 // WithField adds a field to the logger
@@ -103,5 +67,5 @@ func (l *PhiLogger) WithClient(clientID string) *PhiLogger {
 }
 
 func Logger() *PhiLogger {
-	return NewPhiLogger()
+	return &PhiLogger{SugaredLogger: getLogger()}
 }

@@ -1,6 +1,7 @@
 package kubernetes_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -49,9 +50,9 @@ func TestFluxService_Reconcile_Success(t *testing.T) {
 
 	res := reconcilableResource()
 	returned := &kube.Resource{UID: res.UID, Name: res.Name}
-	kubeSvc.On("PatchResource", mock.Anything).Return(returned, nil)
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).Return(returned, nil)
 
-	got, err := svc.Reconcile(res)
+	got, err := svc.Reconcile(context.Background(), res)
 
 	require.NoError(t, err)
 	assert.Equal(t, returned, got)
@@ -62,7 +63,7 @@ func TestFluxService_Reconcile_NotReconcilable(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	_, err := svc.Reconcile(nonFluxResource())
+	_, err := svc.Reconcile(context.Background(), nonFluxResource())
 
 	assert.ErrorContains(t, err, "not reconcilable")
 	kubeSvc.AssertNotCalled(t, "PatchResource")
@@ -75,7 +76,7 @@ func TestFluxService_Reconcile_Suspended(t *testing.T) {
 	res := reconcilableResource()
 	res.FluxMetadata.IsSuspended = true
 
-	_, err := svc.Reconcile(res)
+	_, err := svc.Reconcile(context.Background(), res)
 
 	assert.ErrorContains(t, err, "suspended")
 	kubeSvc.AssertNotCalled(t, "PatchResource")
@@ -85,10 +86,10 @@ func TestFluxService_Reconcile_PatchFailed(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	kubeSvc.On("PatchResource", mock.Anything).
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).
 		Return((*kube.Resource)(nil), errors.New("patch rejected"))
 
-	_, err := svc.Reconcile(reconcilableResource())
+	_, err := svc.Reconcile(context.Background(), reconcilableResource())
 
 	assert.ErrorContains(t, err, "failed to reconcile")
 }
@@ -97,9 +98,9 @@ func TestFluxService_Reconcile_HelmRelease_HasForceAnnotation(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	kubeSvc.On("PatchResource", mock.Anything).Return(&kube.Resource{}, nil)
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).Return(&kube.Resource{}, nil)
 
-	_, err := svc.Reconcile(suspendableResource())
+	_, err := svc.Reconcile(context.Background(), suspendableResource())
 	require.NoError(t, err)
 
 	// Verify the patch JSON for HelmRelease contains the force annotation
@@ -122,9 +123,9 @@ func TestFluxService_Suspend_Success(t *testing.T) {
 
 	res := suspendableResource()
 	returned := &kube.Resource{UID: res.UID}
-	kubeSvc.On("PatchResource", mock.Anything).Return(returned, nil)
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).Return(returned, nil)
 
-	got, err := svc.Suspend(res)
+	got, err := svc.Suspend(context.Background(), res)
 
 	require.NoError(t, err)
 	assert.Equal(t, returned, got)
@@ -134,7 +135,7 @@ func TestFluxService_Suspend_NotSuspendable(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	_, err := svc.Suspend(nonFluxResource())
+	_, err := svc.Suspend(context.Background(), nonFluxResource())
 
 	assert.ErrorContains(t, err, "not suspendable")
 	kubeSvc.AssertNotCalled(t, "PatchResource")
@@ -144,10 +145,10 @@ func TestFluxService_Suspend_PatchFailed(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	kubeSvc.On("PatchResource", mock.Anything).
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).
 		Return((*kube.Resource)(nil), errors.New("conflict"))
 
-	_, err := svc.Suspend(suspendableResource())
+	_, err := svc.Suspend(context.Background(), suspendableResource())
 
 	assert.ErrorContains(t, err, "failed to suspend")
 }
@@ -160,9 +161,9 @@ func TestFluxService_Resume_Success(t *testing.T) {
 
 	res := suspendableResource()
 	returned := &kube.Resource{UID: res.UID}
-	kubeSvc.On("PatchResource", mock.Anything).Return(returned, nil)
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).Return(returned, nil)
 
-	got, err := svc.Resume(res)
+	got, err := svc.Resume(context.Background(), res)
 
 	require.NoError(t, err)
 	assert.Equal(t, returned, got)
@@ -172,7 +173,7 @@ func TestFluxService_Resume_NotSuspendable(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	_, err := svc.Resume(nonFluxResource())
+	_, err := svc.Resume(context.Background(), nonFluxResource())
 
 	assert.ErrorContains(t, err, "not suspendable")
 	kubeSvc.AssertNotCalled(t, "PatchResource")
@@ -182,10 +183,10 @@ func TestFluxService_Resume_PatchFailed(t *testing.T) {
 	kubeSvc := mocks.NewKubeService(t)
 	svc := kube.NewFluxServiceImpl(kubeSvc)
 
-	kubeSvc.On("PatchResource", mock.Anything).
+	kubeSvc.On("PatchResource", mock.Anything, mock.Anything).
 		Return((*kube.Resource)(nil), errors.New("not found"))
 
-	_, err := svc.Resume(suspendableResource())
+	_, err := svc.Resume(context.Background(), suspendableResource())
 
 	assert.Error(t, err)
 }

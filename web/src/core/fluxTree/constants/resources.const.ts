@@ -93,13 +93,6 @@ export function robustnessColor(
   }
 }
 
-export enum FLUX_CONTROLLER {
-  KUSTOMIZATION = "kustomize-controller",
-  HELM = "helm-controller",
-  NOTIFICATION = "notification-controller",
-  SOURCE = "source-controller",
-};
-
 export const FLUX_VERSION_LABEL = "app.kubernetes.io/version";
 
 

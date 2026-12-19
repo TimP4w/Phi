@@ -10,7 +10,6 @@ import {
 import {
   FluxResource,
   PodLog,
-  Repository,
   SourceRef,
   Tree,
   KubeResource,
@@ -26,6 +25,8 @@ import {
 } from "../../trivy/trivy";
 import { TreeNodeDto } from "../models/dtos/treeDto";
 import { buildTree } from "../buildTree";
+
+export const MAX_LOG_LINES = 2000;
 
 class FluxTreeStore {
   // resources: MobX ObservableMap that holds all cached KubeResources by UID.
@@ -68,6 +69,7 @@ class FluxTreeStore {
       syncResources: action,
       setSelectedResource: action,
       appendLog: action,
+      clearLogs: action,
     });
 
     // Coalesce bursty incremental mutations into a single rebuild. MobX's `delay`
@@ -136,10 +138,8 @@ class FluxTreeStore {
     for (const dto of dtos) {
       if (dto.uid) this.resources.set(dto.uid, KubeResource.fromDto(dto));
     }
-    // Drop logs for resources that no longer exist after the resync.
-    for (const uid of this.logsByUid.keys()) {
-      if (!this.resources.has(uid)) this.logsByUid.delete(uid);
-    }
+    // A sync means a new connection, on which the backend re-sends the recent log tail.
+    this.logsByUid.clear();
     // Full resync rebuilds immediately rather than via the debounced reaction.
     this._tree = buildTree(this.resources);
     this.loaded = true;
@@ -155,10 +155,10 @@ class FluxTreeStore {
     return result.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  get repositories(): Repository[] {
-    const result: Repository[] = [];
+  get repositories(): FluxResource[] {
+    const result: FluxResource[] = [];
     this.resources.forEach((r) => {
-      if (r.fluxRole === "repository") result.push(r as Repository);
+      if (r.fluxRole === "repository") result.push(r as FluxResource);
     });
     return result.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -227,20 +227,25 @@ class FluxTreeStore {
     return [...uids].sort();
   }
 
-  findKustomizationByName(name?: string): Kustomization | null {
+  findKustomizationByName(name?: string, namespace?: string): Kustomization | null {
     if (!name) return null;
     return (
       (this.applications.find(
-        (app) => app.name === name && app.kind === RESOURCE_TYPE.KUSTOMIZATION,
+        (app) =>
+          app.name === name &&
+          app.kind === RESOURCE_TYPE.KUSTOMIZATION &&
+          app.namespace === namespace,
       ) as Kustomization) ?? null
     );
   }
 
-  findRepositoryByNameAndKind(name?: string, kind?: string): Repository | null {
-    if (!name || !kind) return null;
+  /** Resolves a sourceRef; a ref without a namespace points into its owner's namespace. */
+  findRepositoryByRef(ref?: SourceRef, ownerNamespace?: string): FluxResource | null {
+    if (!ref?.name || !ref.kind) return null;
+    const namespace = ref.namespace || ownerNamespace;
     return (
       this.repositories.find(
-        (repo) => repo.name === name && repo.kind === kind,
+        (r) => r.name === ref.name && r.kind === ref.kind && r.namespace === namespace,
       ) ?? null
     );
   }
@@ -262,15 +267,6 @@ class FluxTreeStore {
     return path;
   }
 
-  findRepositoryByRef(ref?: SourceRef): Repository | null {
-    if (!ref) return null;
-    return (
-      this.repositories.find(
-        (repo) => repo.name === ref.name && repo.kind === ref.kind,
-      ) ?? null
-    );
-  }
-
   get root(): KubeResource {
     return this._tree.root;
   }
@@ -287,7 +283,11 @@ class FluxTreeStore {
     const uid = this.selectedUid;
     if (!uid) return;
     // Replace the array (don't mutate) so the ObservableMap entry change notifies.
-    this.logsByUid.set(uid, [...this.logsFor(uid), log]);
+    this.logsByUid.set(uid, [...this.logsFor(uid), log].slice(-MAX_LOG_LINES));
+  }
+
+  clearLogs(uid: string) {
+    this.logsByUid.delete(uid);
   }
 }
 

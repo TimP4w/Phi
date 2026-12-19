@@ -58,6 +58,24 @@ func TestToResource_BasicFields(t *testing.T) {
 	assert.Equal(t, kube.StatusSuccess, res.Status)
 }
 
+func TestToResource_Secret_DropsLastAppliedConfiguration(t *testing.T) {
+	mapper := NewKubeMapper()
+	ann := map[string]interface{}{
+		lastAppliedConfigAnnotation: `{"data":{"password":"c2VjcmV0"}}`,
+		"note":                      "keep",
+	}
+
+	secret := newUnstructuredResource("Secret", "v1", "db", "default")
+	setAnnotations(secret.Object, ann)
+	res := mapper.ToResource(*secret, "secrets")
+	assert.NotContains(t, res.Annotations, lastAppliedConfigAnnotation)
+	assert.Equal(t, "keep", res.Annotations["note"])
+
+	cm := newUnstructuredResource("ConfigMap", "v1", "cfg", "default")
+	setAnnotations(cm.Object, ann)
+	assert.Contains(t, mapper.ToResource(*cm, "configmaps").Annotations, lastAppliedConfigAnnotation)
+}
+
 func TestToResource_OwnerRefs(t *testing.T) {
 	mapper := NewKubeMapper()
 	obj := newUnstructuredResource("ReplicaSet", "apps/v1", "my-rs", "default")
@@ -1437,6 +1455,29 @@ func TestToResource_HelmChart(t *testing.T) {
 
 	res := mapper.ToResource(*obj, "helmcharts")
 	assert.Equal(t, kube.StatusSuccess, res.Status)
+	if assert.Len(t, res.Conditions, 1) {
+		assert.Equal(t, "Ready", res.Conditions[0].Type)
+		assert.Equal(t, "Succeeded", res.Conditions[0].Reason)
+	}
+}
+
+func TestToResource_Bucket(t *testing.T) {
+	mapper := NewKubeMapper()
+	obj := newUnstructuredResource("Bucket", "source.toolkit.fluxcd.io/v1beta2", "assets", "flux-system")
+	obj.Object["spec"] = map[string]interface{}{"suspend": true}
+	obj.Object["status"] = map[string]interface{}{
+		"conditions": []interface{}{
+			map[string]interface{}{"type": "Ready", "status": "False", "reason": "AuthFailed", "message": "denied"},
+		},
+	}
+
+	res := mapper.ToResource(*obj, "buckets")
+
+	assert.Equal(t, kube.StatusSuspended, res.Status)
+	assert.True(t, res.FluxMetadata.IsSuspended)
+	if assert.Len(t, res.Conditions, 1) {
+		assert.Equal(t, "AuthFailed", res.Conditions[0].Reason)
+	}
 }
 
 func TestToResource_HelmRepository(t *testing.T) {

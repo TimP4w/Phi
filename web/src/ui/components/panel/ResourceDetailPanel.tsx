@@ -22,12 +22,15 @@ import {
   Kustomization,
   Pod,
   ResourceStatus,
+  SourceRef,
+  isRepository,
 } from "../../../core/fluxTree/models/tree";
 import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { EventsStore } from "../../../core/fluxTree/stores/events.store";
 import { MetricsStore } from "../../../core/metrics/stores/metrics.store";
 import { DescribeNodeUseCase } from "../../../core/resource/usecases/describeNode.usecase";
 import { WatchLogsUseCase } from "../../../core/resource/usecases/watchLogs.usecase";
+import { StopWatchLogsUseCase } from "../../../core/resource/usecases/stopWatchLogs.usecase";
 import { WatchMetricsUseCase } from "../../../core/metrics/usecases/watchMetrics.usecase";
 import { StopWatchMetricsUseCase } from "../../../core/metrics/usecases/stopWatchMetrics.usecase";
 import { TYPES } from "../../../core/shared/types";
@@ -47,11 +50,17 @@ import { formatBytes, gitCommitUrl, shortRevision } from "../../shared/format";
 import { collectVolumes, volumeSize } from "../../shared/volumes";
 import { ROUTES } from "../../routes/routes.enum";
 
+import { severityStats } from "../../shared/severity";
+import { summarizeHealth } from "../summary/healthSummary";
 import StatusChip from "../status-chip/StatusChip";
 import EventsPanel, { EventFilter } from "../events/EventsPanel";
 import { ContainerRow, InfoTab, StorageRollup } from "./InfoTab";
 import { containerStateColor } from "./containerStatus";
-import { conditionDotClass, statusDotClass } from "../../shared/helpers";
+import {
+  conditionDotClass,
+  failingCondition,
+  statusDotClass,
+} from "../../shared/helpers";
 import { DescribeTab } from "./DescribeTab";
 import { LogsTab } from "./LogsTab";
 import MetricsTab from "./MetricsTab";
@@ -100,16 +109,6 @@ const EmptyState = ({
 );
 
 type Severity = "danger" | "warning" | null;
-
-const worstStatusSeverity = (statuses: ResourceStatus[]): Severity => {
-  let warn = false;
-  for (const s of statuses) {
-    if (s === ResourceStatus.FAILED) return "danger";
-    if (s === ResourceStatus.WARNING || s === ResourceStatus.PENDING)
-      warn = true;
-  }
-  return warn ? "warning" : null;
-};
 
 const worstContainerSeverity = (containers: Container[]): Severity => {
   let warn = false;
@@ -262,8 +261,8 @@ const InfoPill = ({
 // Kind-specific quick facts, surfaced as pills above the detailed info.
 const kindPills = (node: KubeResource, store: FluxTreeStore): Pill[] => {
   const pills: Pill[] = [];
-  const repoHref = (name?: string, kind?: string) => {
-    const repo = store.findRepositoryByNameAndKind(name, kind);
+  const repoHref = (ref: SourceRef) => {
+    const repo = store.findRepositoryByRef(ref, node.namespace);
     return repo ? `${ROUTES.RESOURCE}/${repo.uid}` : undefined;
   };
 
@@ -273,14 +272,13 @@ const kindPills = (node: KubeResource, store: FluxTreeStore): Pill[] => {
       pills.push({
         label: "Source",
         value: `${m.sourceRef.name} (${m.sourceRef.kind})`,
-        href: repoHref(m.sourceRef.name, m.sourceRef.kind),
+        href: repoHref(m.sourceRef),
         mono: true,
       });
     if (m?.path) pills.push({ label: "Path", value: m.path, mono: true });
     if (m?.lastAppliedRevision) {
-      const repoUrl = m.sourceRef
-        ? store.findRepositoryByRef(m.sourceRef)?.getURL()
-        : undefined;
+      const repo = store.findRepositoryByRef(m.sourceRef, node.namespace);
+      const repoUrl = repo && isRepository(repo) ? repo.getURL() : undefined;
       const sha = m.lastAppliedRevision.slice(
         m.lastAppliedRevision.indexOf(":") + 1,
       );
@@ -307,7 +305,7 @@ const kindPills = (node: KubeResource, store: FluxTreeStore): Pill[] => {
       pills.push({
         label: "Source",
         value: `${m.sourceRef.name} (${m.sourceRef.kind})`,
-        href: repoHref(m.sourceRef.name, m.sourceRef.kind),
+        href: repoHref(m.sourceRef),
         mono: true,
       });
   } else if (node instanceof Deployment) {
@@ -379,23 +377,6 @@ const ConditionsSection = ({ resource }: { resource: KubeResource }) => {
     </div>
   );
 };
-
-const severityStats = (c: SeverityCounts) => [
-  {
-    label: "Critical",
-    value: c.critical,
-    color: "text-danger",
-    severity: "CRITICAL",
-  },
-  { label: "High", value: c.high, color: "text-danger", severity: "HIGH" },
-  {
-    label: "Medium",
-    value: c.medium,
-    color: "text-warning",
-    severity: "MEDIUM",
-  },
-  { label: "Low", value: c.low, color: "text-muted", severity: "LOW" },
-];
 
 const SeverityBreakdown = ({
   counts,
@@ -479,6 +460,9 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   const watchLogsUseCase = useInjection<WatchLogsUseCase>(
     TYPES.WatchLogsUseCase,
   );
+  const stopWatchLogsUseCase = useInjection<StopWatchLogsUseCase>(
+    TYPES.StopWatchLogsUseCase,
+  );
   const watchMetrics = useInjection<WatchMetricsUseCase>(
     TYPES.WatchMetricsUseCase,
   );
@@ -505,32 +489,41 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   }, [uid]);
 
   useEffect(() => {
-    if (!node) return;
+    if (!uid || activeTab !== "describe") return;
+    let cancelled = false;
     setDescribeLoading(true);
     setDescribe("");
     describeNodeUseCase
-      .execute(node.uid)
-      .then(setDescribe)
-      .finally(() => setDescribeLoading(false));
-  }, [node, describeNodeUseCase]);
-
-  useEffect(() => {
-    if (node && isPod) {
-      fluxTreeStore.setSelectedResource(node);
-      watchLogsUseCase.execute(node);
-    }
-  }, [node, isPod, fluxTreeStore, watchLogsUseCase]);
-
-  useEffect(() => {
-    if (node && metricsEligible) {
-      watchMetrics.execute({
-        channel: "detail",
-        uid: node.uid,
-        range: metricsRange,
+      .execute(uid)
+      .catch(() => "")
+      .then((yaml) => {
+        if (cancelled) return;
+        setDescribe(yaml);
+        setDescribeLoading(false);
       });
-      return () => stopWatchMetrics.execute("detail");
-    }
-  }, [node, metricsEligible, watchMetrics, stopWatchMetrics, metricsRange]);
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, activeTab, describeNodeUseCase]);
+
+  // Keyed on the uid: every patch replaces the node object, and re-running these would
+  // restart the streams and drop the log history.
+  useEffect(() => {
+    const pod = uid && isPod ? fluxTreeStore.findResourceByUid(uid) : undefined;
+    if (!pod) return;
+    fluxTreeStore.setSelectedResource(pod);
+    watchLogsUseCase.execute(pod);
+    return () => {
+      fluxTreeStore.setSelectedResource(null);
+      stopWatchLogsUseCase.execute();
+    };
+  }, [uid, isPod, fluxTreeStore, watchLogsUseCase, stopWatchLogsUseCase]);
+
+  useEffect(() => {
+    if (!uid || !metricsEligible) return;
+    watchMetrics.execute({ channel: "detail", uid, range: metricsRange });
+    return () => stopWatchMetrics.execute("detail");
+  }, [uid, metricsEligible, watchMetrics, stopWatchMetrics, metricsRange]);
 
   const sortedEvents = node ? eventsStore.sortedEventsForResource(node.uid) : [];
   const eventCount = sortedEvents.length;
@@ -560,32 +553,20 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
   const containers =
     node instanceof Pod ? (node.metadata?.containers ?? []) : [];
   const containerSeverity = worstContainerSeverity(containers);
-  const volumeSeverity = worstStatusSeverity(volumes.map((v) => v.status));
+  const volumeTone = summarizeHealth(volumes).tone;
+  const volumeSeverity = volumeTone === "success" ? null : volumeTone;
 
   const trivySummary = fluxTreeStore.trivySubtreeIndex.get(node.uid) ?? emptyTrivySummary();
   const chain = fluxTreeStore.findFluxParents(node.uid);
   const dependsOn =
     node instanceof Kustomization
       ? (node.metadata?.dependsOn ?? [])
-          .map((name) => fluxTreeStore.findKustomizationByName(name))
+          .map((dep) => fluxTreeStore.findKustomizationByName(dep.name, dep.namespace))
           .filter((d): d is Kustomization => !!d)
       : [];
 
-  const failingCondition =
-    node.status === ResourceStatus.FAILED ||
-    node.status === ResourceStatus.WARNING
-      ? node.conditions.find((c) => !c.status)
-      : undefined;
+  const failing = failingCondition(node);
 
-  const applied =
-    node instanceof Kustomization
-      ? node.metadata?.lastAppliedRevision
-      : undefined;
-  const attempted =
-    node instanceof Kustomization
-      ? node.metadata?.lastAttemptedRevision
-      : undefined;
-  const drift = !!applied && !!attempted && applied !== attempted;
   const pills = kindPills(node, fluxTreeStore);
 
   return (
@@ -651,26 +632,26 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
           className="flex-1 overflow-y-auto min-h-0 p-0"
         >
           <div className="p-4 space-y-5">
-            {failingCondition?.message && (
+            {failing?.message && (
               <Alert
                 status={
                   node.status === ResourceStatus.FAILED ? "danger" : "warning"
                 }
               >
                 <Alert.Title>
-                  {failingCondition.reason || "Not ready"}
+                  {failing.reason || "Not ready"}
                 </Alert.Title>
                 <Alert.Description>
-                  {failingCondition.message}
+                  {failing.message}
                 </Alert.Description>
               </Alert>
             )}
 
-            {drift && (
+            {node instanceof Kustomization && node.hasDrift && (
               <Alert status="warning">
                 <Alert.Title>Revision drift</Alert.Title>
                 <Alert.Description>
-                  {`Applied ${shortRevision(applied!)} differs from attempted ${shortRevision(attempted!)}`}
+                  {`Applied ${shortRevision(node.metadata!.lastAppliedRevision)} differs from attempted ${shortRevision(node.metadata!.lastAttemptedRevision)}`}
                 </Alert.Description>
               </Alert>
             )}
@@ -715,7 +696,6 @@ const ResourceDetailPanel = observer(function ResourceDetailPanel({
             <ResourceCountWidget
               resource={node}
               skipGrandChildren
-              bare
               title="Subresources"
             />
 

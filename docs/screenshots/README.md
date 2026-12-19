@@ -8,7 +8,8 @@ No cluster or backend is needed: the frontend runs against fully mocked data.
 and replays a synthetic resource graph from `mockData.mjs`, so the screenshots are
 deterministic.
 
-> `mcp.png` is **not** generated here — it's a capture of an external MCP client.
+> `mcp.png` is **not** generated here — it's a capture of an external MCP client,
+> with real pod and volume IDs masked.
 > Leave it untouched.
 
 ## Run

@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { subtreeHasMatch } from "./resourceFilter";
-import { ResourceStatus } from "../../core/fluxTree/models/tree";
+import { collectMatchingSubtrees, hasActiveResourceFilter, ResourceFilter } from "./resourceFilter";
+import { KubeResource, ResourceStatus } from "../../core/fluxTree/models/tree";
 import { kubeResource, withChildren } from "../../test/fixtures";
 
-describe("subtreeHasMatch", () => {
+// Whether the root itself is in the set, i.e. anything in its subtree matches.
+const subtreeHasMatch = (root: KubeResource, filter: ResourceFilter) =>
+  collectMatchingSubtrees(root, filter).has(root.uid);
+
+describe("collectMatchingSubtrees", () => {
   it("matches everything when the filter is empty", () => {
     expect(subtreeHasMatch(kubeResource({}), { statuses: [], kinds: [] })).toBe(true);
   });
@@ -28,5 +32,17 @@ describe("subtreeHasMatch", () => {
       kubeResource({ kind: "Pod", status: "success" }),
     ]);
     expect(subtreeHasMatch(root, { statuses: [ResourceStatus.FAILED], kinds: [] })).toBe(false);
+  });
+});
+
+describe("hasActiveResourceFilter", () => {
+  it("is false for a missing or empty filter", () => {
+    expect(hasActiveResourceFilter(undefined)).toBe(false);
+    expect(hasActiveResourceFilter({ statuses: [], kinds: [] })).toBe(false);
+  });
+
+  it("is true when either statuses or kinds are set", () => {
+    expect(hasActiveResourceFilter({ statuses: [ResourceStatus.FAILED], kinds: [] })).toBe(true);
+    expect(hasActiveResourceFilter({ statuses: [], kinds: ["Pod"] })).toBe(true);
   });
 });

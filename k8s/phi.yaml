@@ -22,19 +22,85 @@ metadata:
   labels:
     app: phi
 rules:
+  # The core group is listed by name: a wildcard would also grant nodes/proxy and
+  # pods/exec, which allow running commands in other pods.
   - apiGroups:
-      - "*" # Allow all API groups
+      - ""
     resources:
-      - "*" # Allow all resources
+      - configmaps
+      - endpoints
+      - events
+      - limitranges
+      - namespaces
+      - nodes
+      - persistentvolumeclaims
+      - persistentvolumes
+      - pods
+      - pods/log
+      - podtemplates
+      - replicationcontrollers
+      - resourcequotas
+      - secrets
+      - serviceaccounts
+      - services
     verbs:
       - get
       - watch
       - list
+  # Phi only shows custom resources from the groups listed here; add yours as needed.
+  - apiGroups:
+      - acme.cert-manager.io
+      - admissionregistration.k8s.io
+      - apiextensions.k8s.io
+      - apiregistration.k8s.io
+      - apps
+      - aquasecurity.github.io
+      - autoscaling
+      - batch
+      - cert-manager.io
+      - coordination.k8s.io
+      - discovery.k8s.io
+      - events.k8s.io
+      - gateway.networking.k8s.io
+      - helm.toolkit.fluxcd.io
+      - image.toolkit.fluxcd.io
+      - kustomize.toolkit.fluxcd.io
+      - longhorn.io
+      - monitoring.coreos.com
+      - networking.k8s.io
+      - node.k8s.io
+      - notification.toolkit.fluxcd.io
+      - onepassword.com
+      - policy
+      - rbac.authorization.k8s.io
+      - scheduling.k8s.io
+      - snapshot.storage.k8s.io
+      - source.toolkit.fluxcd.io
+      - storage.k8s.io
+      - traefik.containo.us
+      - traefik.io
+    resources:
+      - "*"
+    verbs:
+      - get
+      - watch
+      - list
+  # patch is only needed for reconcile/suspend/resume on Flux kinds
+  # (see backend/internal/core/kubernetes/classification.go).
+  - apiGroups:
+      - kustomize.toolkit.fluxcd.io
+      - helm.toolkit.fluxcd.io
+      - source.toolkit.fluxcd.io
+    resources:
+      - kustomizations
+      - helmreleases
+      - helmcharts
+      - helmrepositories
+      - gitrepositories
+      - ocirepositories
+      - buckets
+    verbs:
       - patch
-      # - create
-      # - update
-      # - delete
-      # - deletecollection
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -89,22 +155,32 @@ spec:
     metadata:
       labels:
         app: phi
-  spec:
-    serviceAccountName: phi
-    containers:
-      - name: phi
-        image: timp4w/phi:latest
-        ports:
-          - containerPort: 8080
-            name: http
-    #    affinity:
-    #      nodeAffinity:
-    #        requiredDuringSchedulingIgnoredDuringExecution:
-    #          nodeSelectorTerms:
-    #            - matchExpressions:
-    #                - key: "arm"
-    #                  operator: "NotIn"
-    #                  values:
-    #                    - "true"
-    imagePullSecrets:
-      - name: docker-hub-secret
+    spec:
+      serviceAccountName: phi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: phi
+          image: ghcr.io/timp4w/phi:v0.6.0
+          ports:
+            - containerPort: 8080
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      #    affinity:
+      #      nodeAffinity:
+      #        requiredDuringSchedulingIgnoredDuringExecution:
+      #          nodeSelectorTerms:
+      #            - matchExpressions:
+      #                - key: "arm"
+      #                  operator: "NotIn"
+      #                  values:
+      #                    - "true"

@@ -10,10 +10,7 @@ import (
 type PatchType string
 
 const (
-	JSONPatchType           PatchType = "application/json-patch+json"
-	MergePatchType          PatchType = "application/merge-patch+json"
-	StrategicMergePatchType PatchType = "application/strategic-merge-patch+json"
-	ApplyPatchType          PatchType = "application/apply-patch+yaml"
+	MergePatchType PatchType = "application/merge-patch+json"
 )
 
 type PatchableResource interface {
@@ -24,9 +21,9 @@ type PatchableResource interface {
 
 type KubeService interface {
 	// GetResourceYAML retrieves the YAML representation of a Kubernetes resource. (Describes the resource in YAML format)
-	GetResourceYAML(resource Resource) ([]byte, error)
+	GetResourceYAML(ctx context.Context, resource Resource) ([]byte, error)
 	// WatchLogs starts watching logs for a specific pod and calls the provided onLog function for each log line received.
-	WatchLogs(pod Resource, ctx context.Context, onLog func(KubeLog)) error
+	WatchLogs(ctx context.Context, pod Resource, onLog func(KubeLog)) error
 	// WatchResources starts informers for the given API resources and blocks until their
 	// caches complete the initial sync, during which every existing object is delivered
 	// through addFunc. CustomResourceDefinitions added at runtime automatically get an
@@ -38,7 +35,7 @@ type KubeService interface {
 	// cluster that support list and watch.
 	DiscoverApis() ([]ApiResource, error)
 	// GetEvents retrieves all Kubernetes events from the cluster
-	GetEvents() ([]Event, error)
+	GetEvents(ctx context.Context) ([]Event, error)
 	// PatchResource applies a patch to a Kubernetes resource and returns the updated resource.
-	PatchResource(pr PatchableResource) (*Resource, error)
+	PatchResource(ctx context.Context, pr PatchableResource) (*Resource, error)
 }

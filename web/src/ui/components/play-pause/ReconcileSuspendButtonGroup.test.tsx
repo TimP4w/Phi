@@ -16,11 +16,11 @@ const containerWith = (recon = vi.fn().mockResolvedValue(undefined), susp = vi.f
 };
 
 describe("ReconcileSuspendButtonGroup", () => {
-  it("triggers reconcile on the full button", async () => {
+  it("triggers reconcile on the reconcile button", async () => {
     const { c, recon } = containerWith();
     const ks = kustomization({ fluxMetadata: { isReconciling: false, isSuspended: false } }) as unknown as FluxResource;
     renderWithProviders(<ReconcileSuspendButtonGroup resource={ks} />, { container: c });
-    await userEvent.click(screen.getByText("Reconcile"));
+    await userEvent.click(screen.getByRole("button", { name: "Reconcile" }));
     expect(recon).toHaveBeenCalledWith(ks.uid);
   });
 
@@ -28,28 +28,27 @@ describe("ReconcileSuspendButtonGroup", () => {
     const { c, susp } = containerWith();
     const ks = kustomization({ fluxMetadata: { isReconciling: false, isSuspended: false } }) as unknown as FluxResource;
     const { rerender } = renderWithProviders(<ReconcileSuspendButtonGroup resource={ks} />, { container: c });
-    await userEvent.click(screen.getByText("Suspend"));
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
     expect(susp).toHaveBeenCalledWith(ks.uid);
     const suspended = kustomization({ fluxMetadata: { isReconciling: false, isSuspended: true } }) as unknown as FluxResource;
     rerender(<ReconcileSuspendButtonGroup resource={suspended} />);
-    await waitFor(() => expect(screen.getByText("Resume")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument());
   });
 
   it("resumes a suspended resource", async () => {
     const { c, res } = containerWith();
     const ks = kustomization({ fluxMetadata: { isReconciling: false, isSuspended: true } }) as unknown as FluxResource;
     renderWithProviders(<ReconcileSuspendButtonGroup resource={ks} />, { container: c });
-    await userEvent.click(screen.getByText("Resume"));
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(res).toHaveBeenCalledWith(ks.uid);
   });
 
-  it("renders icon-only buttons in compact mode", async () => {
-    const { c, recon } = containerWith();
+  it("recovers when the action fails", async () => {
+    const { c, susp } = containerWith(undefined, vi.fn().mockRejectedValue(new Error("nope")));
     const ks = kustomization({ fluxMetadata: { isReconciling: false, isSuspended: false } }) as unknown as FluxResource;
-    renderWithProviders(<ReconcileSuspendButtonGroup resource={ks} compact />, { container: c });
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
-    await userEvent.click(buttons[0]);
-    expect(recon).toHaveBeenCalled();
+    renderWithProviders(<ReconcileSuspendButtonGroup resource={ks} />, { container: c });
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    expect(susp).toHaveBeenCalledTimes(2);
   });
 });

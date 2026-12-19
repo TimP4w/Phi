@@ -5,7 +5,6 @@ import type { HttpService } from "../../../http/services/http.service";
 const httpMock = () => ({
   get: vi.fn(),
   getYAML: vi.fn().mockResolvedValue("yaml"),
-  post: vi.fn().mockResolvedValue(undefined),
   patch: vi.fn().mockResolvedValue(undefined),
 }) satisfies HttpService;
 

@@ -1,0 +1,13 @@
+// API groups, mirroring the backend registry.
+export const CORE = ''
+export const APPS = 'apps'
+export const BATCH = 'batch'
+export const NETWORKING = 'networking.k8s.io'
+export const DISCOVERY = 'discovery.k8s.io'
+export const RBAC = 'rbac.authorization.k8s.io'
+export const FLUX_KUSTOMIZE = 'kustomize.toolkit.fluxcd.io'
+export const FLUX_HELM = 'helm.toolkit.fluxcd.io'
+export const FLUX_SOURCE = 'source.toolkit.fluxcd.io'
+export const LONGHORN = 'longhorn.io'
+export const MONITORING = 'monitoring.coreos.com'
+export const ONEPASSWORD = 'onepassword.com'

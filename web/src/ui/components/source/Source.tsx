@@ -1,7 +1,7 @@
 import {
   HelmRelease,
   Kustomization,
-  Repository,
+  isRepository,
   KubeResource as FluxResource,
 } from "../../../core/fluxTree/models/tree";
 import { useInjection } from "inversify-react";
@@ -9,6 +9,7 @@ import { FluxTreeStore } from "../../../core/fluxTree/stores/fluxTree.store";
 import { RESOURCE_TYPE } from "../../../core/fluxTree/constants/resources.const";
 import { GitCommitHorizontal } from "lucide-react";
 import { Link } from "@heroui/react";
+import { gitCommitUrl } from "../../shared/format";
 
 type SourceProps = {
   fluxResource: FluxResource;
@@ -28,34 +29,38 @@ const Source: React.FC<SourceProps> = ({ fluxResource: node }: SourceProps) => {
     if (!metadata) {
       return;
     }
-    const source: Repository | null = fluxTreeStore.findRepositoryByRef(
-      metadata.sourceRef
+    const source = fluxTreeStore.findRepositoryByRef(
+      metadata.sourceRef,
+      node.namespace,
     );
-    if (!source) {
+    if (!source || !isRepository(source)) {
       return;
     }
 
     const sourceUrl = source.getURL();
-    const sourceCode = source.getCode();
-    const url = () => {
-      if (sourceUrl) {
-        const domain = sourceUrl.slice(sourceUrl.indexOf("@") + 1);
-        return `https://${domain}/commit/${kustomization.getLastAttemptedHash()}`;
-      }
+    const hash = kustomization.getLastAttemptedHash();
+    const label = (
+      <>
+        <GitCommitHorizontal />
+        {" " + hash.slice(0, 8)}
+        {source.getCode()}
+      </>
+    );
+    const className = "flex items-center gap-2 font-mono text-xs text-white";
 
-      return "";
-    };
+    const commitUrl = sourceUrl && hash ? gitCommitUrl(sourceUrl, hash) : undefined;
+    if (!commitUrl) {
+      return <span className={className}>{label}</span>;
+    }
 
     return (
       <Link
-        href={url()}
-        className="flex items-center gap-2 font-mono text-xs hover:underline text-white"
+        href={commitUrl}
+        className={`${className} hover:underline`}
         target="_blank"
         rel="noreferrer"
       >
-        <GitCommitHorizontal />
-        {" " + kustomization.getLastAttemptedHash().slice(0, 8)}
-        {sourceCode}
+        {label}
       </Link>
     );
   }

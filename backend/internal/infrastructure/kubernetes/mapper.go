@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ func (mapper *KubeMapper) ToResource(obj unstructured.Unstructured, resource str
 	if ts := obj.GetDeletionTimestamp(); ts != nil {
 		el.DeletedAt = &ts.Time
 	}
+	if strings.EqualFold(el.Kind, "Secret") {
+		delete(el.Annotations, lastAppliedConfigAnnotation)
+	}
 
 	for _, ownerRef := range obj.GetOwnerReferences() {
 		el.ParentIDs = append(el.ParentIDs, string(ownerRef.UID))
@@ -69,7 +73,22 @@ func (mapper *KubeMapper) ToResource(obj unstructured.Unstructured, resource str
 	return el
 }
 
+func firstNonZeroTime(times ...time.Time) time.Time {
+	for _, t := range times {
+		if !t.IsZero() {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
 func (mapper *KubeMapper) ToEvent(k8event *v1.Event) kube.Event {
+	// Recorders using events.k8s.io leave the legacy timestamps and count empty.
+	var series v1.EventSeries
+	if k8event.Series != nil {
+		series = *k8event.Series
+	}
+	created := k8event.CreationTimestamp.Time
 	return kube.Event{
 		UID:           string(k8event.UID),
 		Kind:          k8event.InvolvedObject.Kind,
@@ -80,9 +99,9 @@ func (mapper *KubeMapper) ToEvent(k8event *v1.Event) kube.Event {
 		Source:        k8event.Source.Component,
 		ResourceUID:   string(k8event.InvolvedObject.UID),
 		Type:          k8event.Type,
-		FirstObserved: k8event.FirstTimestamp.Time,
-		LastObserved:  k8event.LastTimestamp.Time,
-		Count:         k8event.Count,
+		FirstObserved: firstNonZeroTime(k8event.FirstTimestamp.Time, k8event.EventTime.Time, created),
+		LastObserved:  firstNonZeroTime(k8event.LastTimestamp.Time, series.LastObservedTime.Time, k8event.EventTime.Time, created),
+		Count:         cmp.Or(k8event.Count, series.Count),
 	}
 }
 
@@ -139,7 +158,7 @@ func nilIfZeroTime(t time.Time) *time.Time {
 
 func mapFluxMetadata(el *kube.Resource, annotations map[string]string, lastReconcileTimeStr string, isSuspended bool, conditions []metav1.Condition) {
 	isReconciling := false
-	didManuallyReconcile, exists := annotations["reconcile.fluxcd.io/requestedAt"]
+	didManuallyReconcile, exists := annotations[kube.ReconcileRequestAnnotation]
 	didManuallyReconcileTime, err := time.Parse(time.RFC3339Nano, didManuallyReconcile)
 	var lastReconcileTime time.Time
 	if err == nil {
@@ -178,24 +197,22 @@ func mapFluxMetadata(el *kube.Resource, annotations map[string]string, lastRecon
 	}
 }
 
-func mapHelmChartData(el *kube.Resource, obj unstructured.Unstructured) {
-	helmChart := &sourcev1.HelmChart{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), helmChart)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to HelmChart")
-		return
+// convertTo decodes obj into its typed API struct; failures are logged and reported as false.
+func convertTo[T any](obj unstructured.Unstructured) (*T, bool) {
+	out := new(T)
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), out); err != nil {
+		logging.Logger().
+			WithResource(obj.GetKind(), obj.GetName(), obj.GetNamespace(), string(obj.GetUID())).
+			WithError(err).
+			Error("Could not convert object to its typed form")
+		return nil, false
 	}
-	el.Status = mapFluxResourceStatusForCondition(helmChart.Status.Conditions, false)
-
-	mapConditions(el, helmChart.Status.Conditions)
-	mapFluxMetadata(el, helmChart.GetAnnotations(), helmChart.Status.LastHandledReconcileAt, helmChart.Spec.Suspend, helmChart.Status.Conditions)
+	return out, true
 }
 
 func mapGitRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
-	gitRepository := &sourcev1.GitRepository{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), gitRepository)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to GitRepository")
+	gitRepository, ok := convertTo[sourcev1.GitRepository](obj)
+	if !ok {
 		return
 	}
 
@@ -238,10 +255,8 @@ func mapFluxResourceStatusForCondition(conditions []metav1.Condition, defaultRea
 }
 
 func mapOciRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
-	ociRepository := &sourcev1beta2.OCIRepository{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), ociRepository)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to OCIRepository")
+	ociRepository, ok := convertTo[sourcev1beta2.OCIRepository](obj)
+	if !ok {
 		return
 	}
 
@@ -259,10 +274,8 @@ func mapOciRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapHelmRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
-	helmRepository := &sourcev1.HelmRepository{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), helmRepository)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to HelmRepository")
+	helmRepository, ok := convertTo[sourcev1.HelmRepository](obj)
+	if !ok {
 		return
 	}
 	mapConditions(el, helmRepository.Status.Conditions)
@@ -276,23 +289,9 @@ func mapHelmRepositoryData(el *kube.Resource, obj unstructured.Unstructured) {
 	mapFluxMetadata(el, helmRepository.GetAnnotations(), helmRepository.Status.LastHandledReconcileAt, helmRepository.Spec.Suspend, helmRepository.Status.Conditions)
 }
 
-func mapBucketData(el *kube.Resource, obj unstructured.Unstructured) {
-	bucket := &sourcev1beta2.Bucket{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), bucket)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Bucket")
-		return
-	}
-	mapConditions(el, bucket.Status.Conditions)
-	el.Status = mapFluxResourceStatusForCondition(bucket.Status.Conditions, false)
-	mapFluxMetadata(el, bucket.GetAnnotations(), bucket.Status.LastHandledReconcileAt, bucket.Spec.Suspend, bucket.Status.Conditions)
-}
-
 func mapPodData(el *kube.Resource, obj unstructured.Unstructured) {
-	pod := &v1.Pod{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), pod)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Pod")
+	pod, ok := convertTo[v1.Pod](obj)
+	if !ok {
 		return
 	}
 
@@ -415,10 +414,8 @@ func isErrorContainerReason(reason string) bool {
 }
 
 func mapPVCData(el *kube.Resource, obj unstructured.Unstructured) {
-	pvc := &v1.PersistentVolumeClaim{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), pvc)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to PVC")
+	pvc, ok := convertTo[v1.PersistentVolumeClaim](obj)
+	if !ok {
 		return
 	}
 
@@ -471,10 +468,8 @@ func mapPVCData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapPVData(el *kube.Resource, obj unstructured.Unstructured) {
-	pv := &v1.PersistentVolume{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), pv)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to PV")
+	pv, ok := convertTo[v1.PersistentVolume](obj)
+	if !ok {
 		return
 	}
 
@@ -530,10 +525,8 @@ func mapPVData(el *kube.Resource, obj unstructured.Unstructured) {
 
 // mapNodeData extracts the host-level facts of a core/v1 Node
 func mapNodeData(el *kube.Resource, obj unstructured.Unstructured) {
-	node := &v1.Node{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), node)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Node")
+	node, ok := convertTo[v1.Node](obj)
+	if !ok {
 		return
 	}
 
@@ -592,10 +585,8 @@ func mapNodeData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapDeploymentData(el *kube.Resource, obj unstructured.Unstructured) {
-	deployment := &appsV1.Deployment{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), deployment)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Deployment")
+	deployment, ok := convertTo[appsV1.Deployment](obj)
+	if !ok {
 		return
 	}
 
@@ -614,14 +605,14 @@ func mapDeploymentData(el *kube.Resource, obj unstructured.Unstructured) {
 			return kube.StatusPending
 		}
 
-		for _, cond := range deploy.Status.Conditions {
-			if cond.Type == appsV1.DeploymentProgressing && cond.Reason == "ProgressDeadlineExceeded" && cond.Status == v1.ConditionFalse {
+		for _, cond := range el.Conditions {
+			if cond.Type == string(appsV1.DeploymentProgressing) && cond.Reason == "ProgressDeadlineExceeded" && cond.Status == "False" {
 				return kube.StatusFailed
 			}
-			if cond.Type == appsV1.DeploymentReplicaFailure && cond.Status == v1.ConditionTrue {
+			if cond.Type == string(appsV1.DeploymentReplicaFailure) && cond.IsFailing() {
 				return kube.StatusFailed
 			}
-			if cond.Type == appsV1.DeploymentAvailable && cond.Status == v1.ConditionFalse {
+			if cond.Type == string(appsV1.DeploymentAvailable) && cond.Status == "False" {
 				return kube.StatusWarning
 			}
 		}
@@ -659,10 +650,8 @@ func mapDeploymentData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapKustomizationData(el *kube.Resource, obj unstructured.Unstructured) {
-	kustomization := &kustomizev1.Kustomization{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), kustomization)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Kustomization")
+	kustomization, ok := convertTo[kustomizev1.Kustomization](obj)
+	if !ok {
 		return
 	}
 
@@ -670,9 +659,11 @@ func mapKustomizationData(el *kube.Resource, obj unstructured.Unstructured) {
 	el.Status = mapFluxResourceStatusForCondition(kustomization.Status.Conditions, false)
 	mapFluxMetadata(el, kustomization.GetAnnotations(), kustomization.Status.LastHandledReconcileAt, kustomization.Spec.Suspend, kustomization.Status.Conditions)
 
-	var dependsOnRefs []string
+	var dependsOnRefs []kube.DependencyRef
 	for _, dep := range kustomization.Spec.DependsOn {
-		dependsOnRefs = append(dependsOnRefs, dep.Name)
+		dependsOnRefs = append(dependsOnRefs, kube.DependencyRef{
+			Name: dep.Name, Namespace: cmp.Or(dep.Namespace, el.Namespace),
+		})
 	}
 
 	el.KustomizationMetadata = &kube.KustomizationMetadata{
@@ -691,23 +682,20 @@ func mapKustomizationData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapHelmReleaseData(el *kube.Resource, obj unstructured.Unstructured) {
-	helmRelease := &helmv2.HelmRelease{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), helmRelease)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to HelmRelease")
+	helmRelease, ok := convertTo[helmv2.HelmRelease](obj)
+	if !ok {
 		return
 	}
 	mapConditions(el, helmRelease.Status.Conditions)
 	el.Status = mapFluxResourceStatusForCondition(helmRelease.Status.Conditions, false)
 	mapFluxMetadata(el, helmRelease.GetAnnotations(), helmRelease.Status.LastHandledReconcileAt, helmRelease.Spec.Suspend, helmRelease.Status.Conditions)
 
-	el.HelmReleaseMetadata = &kube.HelmReleaseMetadata{
-		ChartName: helmRelease.GetHelmChartName(),
-		SourceRef: kube.SourceRef{
-			Kind:      helmRelease.Spec.Chart.Spec.SourceRef.Kind,
-			Name:      helmRelease.Spec.Chart.Spec.SourceRef.Name,
-			Namespace: helmRelease.Spec.Chart.Spec.SourceRef.Namespace,
-		},
+	el.HelmReleaseMetadata = &kube.HelmReleaseMetadata{ChartName: helmRelease.Namespace + "-" + helmRelease.Name}
+	if chart := helmRelease.Spec.Chart; chart != nil {
+		ref := chart.Spec.SourceRef
+		el.HelmReleaseMetadata.SourceRef = kube.SourceRef{Kind: ref.Kind, Name: ref.Name, Namespace: ref.Namespace}
+	} else if ref := helmRelease.Spec.ChartRef; ref != nil {
+		el.HelmReleaseMetadata.SourceRef = kube.SourceRef{Kind: ref.Kind, Name: ref.Name, Namespace: ref.Namespace}
 	}
 
 	if helmRelease.Status.History.Len() > 0 {
@@ -718,10 +706,8 @@ func mapHelmReleaseData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapServiceData(el *kube.Resource, obj unstructured.Unstructured) {
-	svc := &v1.Service{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), svc)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Service")
+	svc, ok := convertTo[v1.Service](obj)
+	if !ok {
 		return
 	}
 
@@ -771,10 +757,8 @@ func mapServiceData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapIngressData(el *kube.Resource, obj unstructured.Unstructured) {
-	ing := &networkingv1.Ingress{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), ing)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to Ingress")
+	ing, ok := convertTo[networkingv1.Ingress](obj)
+	if !ok {
 		return
 	}
 
@@ -848,10 +832,8 @@ func mapIngressData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapNetworkPolicyData(el *kube.Resource, obj unstructured.Unstructured) {
-	np := &networkingv1.NetworkPolicy{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), np)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to NetworkPolicy")
+	np, ok := convertTo[networkingv1.NetworkPolicy](obj)
+	if !ok {
 		return
 	}
 
@@ -918,10 +900,8 @@ func mapNetworkPolicyData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapEndpointSliceData(el *kube.Resource, obj unstructured.Unstructured) {
-	es := &discoveryv1.EndpointSlice{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), es)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to EndpointSlice")
+	es, ok := convertTo[discoveryv1.EndpointSlice](obj)
+	if !ok {
 		return
 	}
 
@@ -950,18 +930,17 @@ func nestedString(m map[string]any, key string) string {
 	return s
 }
 
-func nestedInt32(m map[string]any, key string) int32 {
-	if v, ok := m[key].(int64); ok {
-		return int32(v)
-	}
-	return 0
-}
-
 func nestedMap(m map[string]any, key string) map[string]any {
 	if v, ok := m[key].(map[string]any); ok {
 		return v
 	}
 	return map[string]any{}
+}
+
+// nestedRef reads a name/namespace reference, defaulting to the owner's namespace; ok is false without a name.
+func nestedRef(m map[string]any, ownerNamespace string) (name, namespace string, ok bool) {
+	name = nestedString(m, "name")
+	return name, cmp.Or(nestedString(m, "namespace"), ownerNamespace), name != ""
 }
 
 func mapCertificateData(el *kube.Resource, obj unstructured.Unstructured) {
@@ -974,16 +953,11 @@ func mapCertificateData(el *kube.Resource, obj unstructured.Unstructured) {
 	}
 
 	var readyReason string
-	if conds, found, _ := unstructured.NestedSlice(obj.Object, "status", "conditions"); found {
-		for _, c := range conds {
-			cm, ok := c.(map[string]any)
-			if !ok {
-				continue
-			}
-			if nestedString(cm, "type") == "Ready" {
-				meta.Ready = nestedString(cm, "status") == "True"
-				readyReason = nestedString(cm, "reason")
-			}
+	appendUnstructuredConditions(el, obj)
+	for _, c := range el.Conditions {
+		if c.Type == "Ready" {
+			meta.Ready = c.Status == "True"
+			readyReason = c.Reason
 		}
 	}
 
@@ -1016,7 +990,7 @@ func mapGatewayData(el *kube.Resource, obj unstructured.Unstructured) {
 				Name:     nestedString(lm, "name"),
 				Protocol: nestedString(lm, "protocol"),
 				Hostname: nestedString(lm, "hostname"),
-				Port:     nestedInt32(lm, "port"),
+				Port:     int32(nestedNumber(lm, "port")),
 			})
 			certRefs, ok := nestedMap(lm, "tls")["certificateRefs"].([]any)
 			if !ok {
@@ -1027,13 +1001,9 @@ func mapGatewayData(el *kube.Resource, obj unstructured.Unstructured) {
 				if !ok {
 					continue
 				}
-				name := nestedString(crm, "name")
-				if name == "" {
+				name, ns, ok := nestedRef(crm, el.Namespace)
+				if !ok {
 					continue
-				}
-				ns := el.Namespace
-				if n := nestedString(crm, "namespace"); n != "" {
-					ns = n
 				}
 				meta.TLSSecretRefs = append(meta.TLSSecretRefs, ns+"/"+name)
 			}
@@ -1073,13 +1043,9 @@ func mapGatewayRouteData(el *kube.Resource, obj unstructured.Unstructured) {
 			if !ok {
 				continue
 			}
-			name := nestedString(pm, "name")
-			if name == "" {
+			name, ns, ok := nestedRef(pm, el.Namespace)
+			if !ok {
 				continue
-			}
-			ns := el.Namespace
-			if n := nestedString(pm, "namespace"); n != "" {
-				ns = n
 			}
 			kind := nestedString(pm, "kind")
 			if kind == "" {
@@ -1110,13 +1076,9 @@ func mapGatewayRouteData(el *kube.Resource, obj unstructured.Unstructured) {
 				if !ok {
 					continue
 				}
-				name := nestedString(bm, "name")
-				if name == "" {
+				name, ns, ok := nestedRef(bm, el.Namespace)
+				if !ok {
 					continue
-				}
-				ns := el.Namespace
-				if n := nestedString(bm, "namespace"); n != "" {
-					ns = n
 				}
 				kind := nestedString(bm, "kind")
 				if kind == "" {
@@ -1127,7 +1089,7 @@ func mapGatewayRouteData(el *kube.Resource, obj unstructured.Unstructured) {
 					Kind:      kind,
 					Name:      name,
 					Namespace: ns,
-					Port:      nestedInt32(bm, "port"),
+					Port:      int32(nestedNumber(bm, "port")),
 				})
 			}
 		}
@@ -1137,10 +1099,8 @@ func mapGatewayRouteData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapDaemonSetData(el *kube.Resource, obj unstructured.Unstructured) {
-	ds := &appsV1.DaemonSet{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), ds)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to DaemonSet")
+	ds, ok := convertTo[appsV1.DaemonSet](obj)
+	if !ok {
 		return
 	}
 
@@ -1161,10 +1121,8 @@ func mapDaemonSetData(el *kube.Resource, obj unstructured.Unstructured) {
 }
 
 func mapStatefulSetData(el *kube.Resource, obj unstructured.Unstructured) {
-	ss := &appsV1.StatefulSet{}
-	err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.UnstructuredContent(), ss)
-	if err != nil {
-		logging.Logger().WithError(err).Error("Error converting unstructured to StatefulSet")
+	ss, ok := convertTo[appsV1.StatefulSet](obj)
+	if !ok {
 		return
 	}
 
@@ -1203,18 +1161,18 @@ func appendUnstructuredConditions(el *kube.Resource, obj unstructured.Unstructur
 }
 
 // mapStatusFromGenericConditions derives a status from Ready/Available/Healthy conditions; ("", false) when none.
-func mapStatusFromGenericConditions(conditions []map[string]any) (kube.Status, bool) {
+func mapStatusFromGenericConditions(conditions []kube.Condition) (kube.Status, bool) {
 	for _, cond := range conditions {
-		switch cond["type"] {
+		switch cond.Type {
 		case "Ready", "Available", "Healthy":
 		default:
 			continue
 		}
-		switch cond["status"] {
+		switch cond.Status {
 		case "True":
 			return kube.StatusSuccess, true
 		case "False":
-			if reason, _ := cond["reason"].(string); reason == "DependencyNotReady" {
+			if cond.Reason == "DependencyNotReady" {
 				return kube.StatusPending, true
 			}
 			return kube.StatusFailed, true
@@ -1227,11 +1185,10 @@ func mapStatusFromGenericConditions(conditions []map[string]any) (kube.Status, b
 
 // mapGenericData assigns a status to kinds with no dedicated mapper, preferring a Ready/Available/Healthy condition.
 func mapGenericData(el *kube.Resource, obj unstructured.Unstructured) {
-	if conditions := extractUnstructuredConditions(obj); len(conditions) > 0 {
-		if status, ok := mapStatusFromGenericConditions(conditions); ok {
-			el.Status = status
-			return
-		}
+	appendUnstructuredConditions(el, obj)
+	if status, ok := mapStatusFromGenericConditions(el.Conditions); ok {
+		el.Status = status
+		return
 	}
 	if el.IsStaticSuccess() {
 		el.Status = kube.StatusSuccess
@@ -1276,7 +1233,7 @@ func extractUnstructuredConditions(obj unstructured.Unstructured) []map[string]a
 // mapGenericFluxData handles Flux resource types with no type-specific metadata beyond status/suspend/reconcile.
 func mapGenericFluxData(el *kube.Resource, obj unstructured.Unstructured, defaultReadyWhenNoConditions bool) {
 	conditions := conditionsFromUnstructured(obj)
-
+	mapConditions(el, conditions)
 	el.Status = mapFluxResourceStatusForCondition(conditions, defaultReadyWhenNoConditions)
 
 	isSuspended := false
