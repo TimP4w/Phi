@@ -37,7 +37,7 @@ func newTestRouter(t *testing.T) (http.Handler, *mocks.UseCase[kubernetesusecase
 	rt.On("RegisterListener", mock.Anything).Return()
 	mcpSrv := mcpapi.NewMCPServer(uc.GetResourceYAML, uc.Reconcile, uc.Suspend, uc.Resume, uc.GetEvents, mocks.NewKubeStore(t), mocks.NewMetricsService(t))
 	events := uc.GetEvents.(*mocks.UseCase[kubernetesusecases.GetEventsInput, []kubernetes.Event])
-	return createRouter(uc, rt, mcpSrv), events
+	return createRouter("", uc, rt, mcpSrv), events
 }
 
 func TestRouter_MCPRejectsOversizedBody(t *testing.T) {
@@ -53,7 +53,7 @@ func TestRouter_MCPRejectsOversizedBody(t *testing.T) {
 
 func TestRouter_APIRoutesServeThroughTimeoutHandler(t *testing.T) {
 	r, events := newTestRouter(t)
-	events.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kubernetes.Event{}, nil)
+	events.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kubernetes.Event{}, nil)
 	rec := httptest.NewRecorder()
 
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/events", nil))

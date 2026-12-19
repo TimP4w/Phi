@@ -1,14 +1,12 @@
 package kubernetes
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
 
-	"github.com/fluxcd/pkg/apis/meta"
 	"github.com/timp4w/phi/internal/core/logging"
-
-	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 )
 
 type FluxServiceImpl struct {
@@ -28,7 +26,7 @@ func NewFluxServiceImpl(KubeService KubeService) FluxService {
 	return service
 }
 
-func (k *FluxServiceImpl) Reconcile(resource Resource) (*Resource, error) {
+func (k *FluxServiceImpl) Reconcile(ctx context.Context, resource Resource) (*Resource, error) {
 	logger := logging.Logger().WithResource(resource.Kind, resource.Name, resource.Namespace, resource.UID)
 
 	logger.WithFields(map[string]interface{}{
@@ -61,7 +59,7 @@ func (k *FluxServiceImpl) Reconcile(resource Resource) (*Resource, error) {
 		}
 	*/
 
-	patchedResource, err := k.kubeService.PatchResource(patch)
+	patchedResource, err := k.kubeService.PatchResource(ctx, patch)
 	if err != nil {
 		logger.WithError(err).Error("Failed to reconcile resource")
 		return nil, fmt.Errorf("failed to reconcile resource: %w", err)
@@ -71,7 +69,7 @@ func (k *FluxServiceImpl) Reconcile(resource Resource) (*Resource, error) {
 	return patchedResource, nil
 }
 
-func (k *FluxServiceImpl) Suspend(resource Resource) (*Resource, error) {
+func (k *FluxServiceImpl) Suspend(ctx context.Context, resource Resource) (*Resource, error) {
 	logger := logging.Logger().WithResource(resource.Kind, resource.Name, resource.Namespace, resource.UID)
 
 	if !resource.IsSuspendable() {
@@ -80,14 +78,14 @@ func (k *FluxServiceImpl) Suspend(resource Resource) (*Resource, error) {
 	}
 
 	patch := SuspendPatch{Resource: resource}
-	res, err := k.kubeService.PatchResource(patch)
+	res, err := k.kubeService.PatchResource(ctx, patch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to suspend resource: %w", err)
 	}
 	return res, nil
 }
 
-func (k *FluxServiceImpl) Resume(resource Resource) (*Resource, error) {
+func (k *FluxServiceImpl) Resume(ctx context.Context, resource Resource) (*Resource, error) {
 	logger := logging.Logger().WithResource(resource.Kind, resource.Name, resource.Namespace, resource.UID)
 
 	if !resource.IsSuspendable() {
@@ -96,7 +94,7 @@ func (k *FluxServiceImpl) Resume(resource Resource) (*Resource, error) {
 	}
 
 	patch := ResumePatch{Resource: resource}
-	res, err := k.kubeService.PatchResource(patch)
+	res, err := k.kubeService.PatchResource(ctx, patch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resume resource: %w", err)
 	}
@@ -156,22 +154,18 @@ func (r ReconcilePatch) ResourceMeta() Resource {
 func (r ReconcilePatch) PatchJSON() ([]byte, error) {
 	ts := time.Now().Format(time.RFC3339Nano)
 
-	logger := logging.Logger().WithFields(map[string]interface{}{
-		"resource_kind":        r.Resource.Kind,
-		"resource_name":        r.Resource.Name,
-		"resource_namespace":   r.Resource.Namespace,
-		"resource_uid":         r.Resource.UID,
+	logger := logging.Logger().WithResource(r.Resource.Kind, r.Resource.Name, r.Resource.Namespace, r.Resource.UID).WithFields(map[string]interface{}{
 		"timestamp":            ts,
-		"reconcile_annotation": meta.ReconcileRequestAnnotation,
+		"reconcile_annotation": ReconcileRequestAnnotation,
 	})
 
 	annotations := map[string]string{
-		meta.ReconcileRequestAnnotation: ts,
+		ReconcileRequestAnnotation: ts,
 	}
 
 	if r.Resource.Kind == "HelmRelease" {
-		logger = logger.WithField("force_annotation", helmv2.ForceRequestAnnotation)
-		annotations[helmv2.ForceRequestAnnotation] = ts
+		logger = logger.WithField("force_annotation", ForceRequestAnnotation)
+		annotations[ForceRequestAnnotation] = ts
 	}
 
 	patch := map[string]interface{}{

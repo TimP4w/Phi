@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/timp4w/phi/internal/config"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/metrics"
@@ -24,10 +25,10 @@ type Client struct {
 
 // NewClient builds the Prometheus API client. Provided to fx as the
 // metrics.PrometheusService implementation.
-func NewClient(store kube.KubeStore) PrometheusService {
+func NewClient(cfg config.Config, store kube.KubeStore) PrometheusService {
 	return &Client{
 		httpClient: &http.Client{Timeout: 10 * time.Second},
-		locator:    newLocator(store),
+		locator:    newLocator(cfg, store),
 		logger:     logging.Logger(),
 	}
 }

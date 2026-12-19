@@ -95,13 +95,9 @@ func mapTraefikIngressRouteData(el *kube.Resource, obj unstructured.Unstructured
 				if !ok {
 					continue
 				}
-				name := nestedString(mm, "name")
-				if name == "" {
+				name, ns, ok := nestedRef(mm, el.Namespace)
+				if !ok {
 					continue
-				}
-				ns := el.Namespace
-				if n := nestedString(mm, "namespace"); n != "" {
-					ns = n
 				}
 				route.MiddlewareRefs = append(route.MiddlewareRefs, ns+"/"+name)
 			}
@@ -115,19 +111,13 @@ func mapTraefikIngressRouteData(el *kube.Resource, obj unstructured.Unstructured
 			if !ok {
 				continue
 			}
-			name, _ := svc["name"].(string)
-			if name == "" {
+			name, ns, ok := nestedRef(svc, el.Namespace)
+			if !ok {
 				continue
 			}
-			ns := el.Namespace
-			if n, ok := svc["namespace"].(string); ok && n != "" {
-				ns = n
-			}
-			ref := kube.BackendRef{Kind: "Service", Name: name, Namespace: ns}
-			if p, ok := svc["port"].(int64); ok {
-				ref.Port = int32(p)
-			}
-			route.BackendRefs = append(route.BackendRefs, ref)
+			route.BackendRefs = append(route.BackendRefs, kube.BackendRef{
+				Kind: "Service", Name: name, Namespace: ns, Port: int32(nestedNumber(svc, "port")),
+			})
 		}
 	}
 

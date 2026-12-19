@@ -34,7 +34,7 @@ func TestResourceWSController_HandleWatchLogs(t *testing.T) {
 	handler, ok := listeners[realtime.START_WATCH_LOGS]
 	assert.True(t, ok, "controller must register a START_WATCH_LOGS listener")
 
-	uc.On("Execute", kubernetesusecases.WatchLogsUseCaseInput{
+	uc.On("Execute", mock.Anything, kubernetesusecases.WatchLogsUseCaseInput{
 		ClientID:   "client-1",
 		ResourceID: "pod-uid",
 	}).Return(struct{}{}, nil)
@@ -42,6 +42,17 @@ func TestResourceWSController_HandleWatchLogs(t *testing.T) {
 	handler(realtime.Message{ClientId: "client-1", Message: "pod-uid"})
 
 	uc.AssertExpectations(t)
+}
+
+func TestResourceWSController_HandleStopWatchLogs(t *testing.T) {
+	uc := mocks.NewUseCase[kubernetesusecases.WatchLogsUseCaseInput, struct{}](t)
+	rt := mocks.NewRealtimeService(t)
+	listeners := captureListeners(rt)
+	NewResourceWSController(uc, rt)
+	uc.On("Execute", mock.Anything, kubernetesusecases.WatchLogsUseCaseInput{ClientID: "client-1", Stop: true}).
+		Return(struct{}{}, nil).Once()
+
+	listeners[realtime.STOP_WATCH_LOGS](realtime.Message{ClientId: "client-1"})
 }
 
 func TestResourceWSController_InvalidPayloadIsDropped(t *testing.T) {
@@ -55,7 +66,7 @@ func TestResourceWSController_InvalidPayloadIsDropped(t *testing.T) {
 			assert.NotPanics(t, func() {
 				listeners[realtime.START_WATCH_LOGS](realtime.Message{ClientId: "client-1", Message: payload})
 			})
-			uc.AssertNotCalled(t, "Execute", mock.Anything)
+			uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -70,7 +81,7 @@ func TestMetricsWSController_ValidStartSubscription(t *testing.T) {
 	start := listeners[realtime.START_WATCH_METRICS]
 	assert.NotNil(t, start)
 
-	uc.On("Execute", metricsusecases.WatchMetricsInput{
+	uc.On("Execute", mock.Anything, metricsusecases.WatchMetricsInput{
 		Channel:  metricsusecases.ChannelTree,
 		ClientID: "client-1",
 		Action:   metricsusecases.ActionStart,
@@ -101,7 +112,7 @@ func TestMetricsWSController_UnknownChannelIsDropped(t *testing.T) {
 				Message:  map[string]any{"channel": channel},
 			})
 
-			uc.AssertNotCalled(t, "Execute", mock.Anything)
+			uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -121,7 +132,7 @@ func TestMetricsWSController_TooManyUIDsIsDropped(t *testing.T) {
 		Message:  map[string]any{"channel": metricsusecases.ChannelTree, "uids": uids},
 	})
 
-	uc.AssertNotCalled(t, "Execute", mock.Anything)
+	uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 }
 
 func TestMetricsWSController_InvalidPayloadIsDropped(t *testing.T) {
@@ -137,5 +148,5 @@ func TestMetricsWSController_InvalidPayloadIsDropped(t *testing.T) {
 		Message:  "not-an-object",
 	})
 
-	uc.AssertNotCalled(t, "Execute", mock.Anything)
+	uc.AssertNotCalled(t, "Execute", mock.Anything, mock.Anything)
 }

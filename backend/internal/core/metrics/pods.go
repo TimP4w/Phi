@@ -4,83 +4,70 @@ import (
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 )
 
-// CollectPods resolves a resource UID to the set of Pods it covers: the
-// resource itself if it is a Pod, otherwise every Pod reachable through
-// ParentIDs child links (BFS, cycle-safe). Returns ErrNoPods when the resource
-// has no pod descendants — never an empty slice, because an empty pod set fed
+// DescendantFinder resolves resources to the pods and claims below them. It
+// indexes one snapshot of the store on first use, because every snapshot
+// deep-copies the store. Create one per request; it is not safe for concurrent use.
+type DescendantFinder struct {
+	store    kube.KubeStore
+	children map[string][]*kube.Resource
+}
+
+func NewDescendantFinder(store kube.KubeStore) *DescendantFinder {
+	return &DescendantFinder{store: store}
+}
+
+// Pods returns the resource itself if it is a Pod, otherwise every Pod below it.
+// It returns ErrNoPods rather than an empty slice, because an empty pod set fed
 // into BuildPodMatcher would produce an all-matching selector.
-func CollectPods(store kube.KubeStore, uid string) ([]kube.Resource, error) {
-	root := store.GetResourceByUID(uid)
+func (f *DescendantFinder) Pods(uid string) ([]kube.Resource, error) {
+	root := f.store.GetResourceByUID(uid)
 	if root == nil {
 		return nil, kube.ErrNotFound
 	}
 	if root.Kind == "Pod" {
 		return []kube.Resource{*root}, nil
 	}
-
-	children := map[string][]*kube.Resource{}
-	for _, r := range store.GetResources() {
-		for _, pid := range r.ParentIDs {
-			children[pid] = append(children[pid], r)
-		}
-	}
-
-	var pods []kube.Resource
-	visited := map[string]bool{uid: true}
-	queue := []string{uid}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, c := range children[cur] {
-			if visited[c.UID] {
-				continue
-			}
-			visited[c.UID] = true
-			if c.Kind == "Pod" {
-				pods = append(pods, *c)
-			}
-			queue = append(queue, c.UID)
-		}
-	}
+	pods := f.descendants(uid, "Pod")
 	if len(pods) == 0 {
 		return nil, ErrNoPods
 	}
 	return pods, nil
 }
 
-// CollectPVCs resolves a resource UID to the set of PersistentVolumeClaims it
-// covers: every PVC reachable through ParentIDs child links (BFS, cycle-safe).
-// Unlike CollectPods it returns a (possibly empty) slice rather than an error
-// when none are found — a resource with no claims simply contributes no storage.
-func CollectPVCs(store kube.KubeStore, uid string) []kube.Resource {
-	root := store.GetResourceByUID(uid)
-	if root == nil {
+// PVCs returns every PersistentVolumeClaim below the resource, possibly none.
+func (f *DescendantFinder) PVCs(uid string) []kube.Resource {
+	if f.store.GetResourceByUID(uid) == nil {
 		return nil
 	}
+	return f.descendants(uid, "PersistentVolumeClaim")
+}
 
-	children := map[string][]*kube.Resource{}
-	for _, r := range store.GetResources() {
-		for _, pid := range r.ParentIDs {
-			children[pid] = append(children[pid], r)
+func (f *DescendantFinder) descendants(uid, kind string) []kube.Resource {
+	if f.children == nil {
+		f.children = map[string][]*kube.Resource{}
+		for _, r := range f.store.GetResources() {
+			for _, pid := range r.ParentIDs {
+				f.children[pid] = append(f.children[pid], r)
+			}
 		}
 	}
 
-	var pvcs []kube.Resource
+	var found []kube.Resource
 	visited := map[string]bool{uid: true}
 	queue := []string{uid}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		for _, c := range children[cur] {
+		for _, c := range f.children[cur] {
 			if visited[c.UID] {
 				continue
 			}
 			visited[c.UID] = true
-			if c.Kind == "PersistentVolumeClaim" {
-				pvcs = append(pvcs, *c)
+			if c.Kind == kind {
+				found = append(found, *c)
 			}
 			queue = append(queue, c.UID)
 		}
 	}
-	return pvcs
+	return found
 }

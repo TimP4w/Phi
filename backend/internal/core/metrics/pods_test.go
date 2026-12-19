@@ -25,7 +25,7 @@ func TestCollectPodsReturnsPodItself(t *testing.T) {
 	s := mocks.NewKubeStore(t)
 	s.On("GetResourceByUID", "p1").Return(p)
 
-	pods, err := metrics.CollectPods(s, "p1")
+	pods, err := metrics.NewDescendantFinder(s).Pods("p1")
 	assert.NoError(t, err)
 	assert.Len(t, pods, 1)
 	assert.Equal(t, "p1", pods[0].UID)
@@ -42,7 +42,7 @@ func TestCollectPodsWalksDescendants(t *testing.T) {
 		"pod2": res("pod2", "Pod", "rs"),
 		"pod3": res("pod3", "Pod", "other"),
 	}
-	pods, err := metrics.CollectPods(storeWith(t, all, ks), "ks")
+	pods, err := metrics.NewDescendantFinder(storeWith(t, all, ks)).Pods("ks")
 	assert.NoError(t, err)
 	uids := []string{}
 	for _, p := range pods {
@@ -58,7 +58,7 @@ func TestCollectPodsSurvivesCycles(t *testing.T) {
 		"b":   res("b", "Deployment", "a"), // cycle a<->b
 		"pod": res("pod", "Pod", "b"),
 	}
-	pods, err := metrics.CollectPods(storeWith(t, all, a), "a")
+	pods, err := metrics.NewDescendantFinder(storeWith(t, all, a)).Pods("a")
 	assert.NoError(t, err)
 	assert.Len(t, pods, 1)
 }
@@ -66,14 +66,14 @@ func TestCollectPodsSurvivesCycles(t *testing.T) {
 func TestCollectPodsUnknownUID(t *testing.T) {
 	s := mocks.NewKubeStore(t)
 	s.On("GetResourceByUID", "nope").Return((*kube.Resource)(nil))
-	_, err := metrics.CollectPods(s, "nope")
+	_, err := metrics.NewDescendantFinder(s).Pods("nope")
 	assert.ErrorIs(t, err, kube.ErrNotFound)
 }
 
 func TestCollectPodsNoPodsReturnsErrNoPods(t *testing.T) {
 	dep := res("dep", "Deployment")
 	all := map[string]*kube.Resource{"dep": dep}
-	pods, err := metrics.CollectPods(storeWith(t, all, dep), "dep")
+	pods, err := metrics.NewDescendantFinder(storeWith(t, all, dep)).Pods("dep")
 	assert.ErrorIs(t, err, metrics.ErrNoPods)
 	assert.Empty(t, pods)
 }
@@ -89,7 +89,7 @@ func TestCollectPVCsWalksDescendants(t *testing.T) {
 		"pvc2": res("pvc2", "PersistentVolumeClaim", "sts"),
 		"pvc3": res("pvc3", "PersistentVolumeClaim", "other"),
 	}
-	pvcs := metrics.CollectPVCs(storeWith(t, all, ks), "ks")
+	pvcs := metrics.NewDescendantFinder(storeWith(t, all, ks)).PVCs("ks")
 	uids := []string{}
 	for _, p := range pvcs {
 		uids = append(uids, p.UID)
@@ -100,12 +100,28 @@ func TestCollectPVCsWalksDescendants(t *testing.T) {
 func TestCollectPVCsNoneReturnsEmpty(t *testing.T) {
 	dep := res("dep", "Deployment")
 	all := map[string]*kube.Resource{"dep": dep}
-	pvcs := metrics.CollectPVCs(storeWith(t, all, dep), "dep")
+	pvcs := metrics.NewDescendantFinder(storeWith(t, all, dep)).PVCs("dep")
 	assert.Empty(t, pvcs)
 }
 
 func TestCollectPVCsUnknownUID(t *testing.T) {
 	s := mocks.NewKubeStore(t)
 	s.On("GetResourceByUID", "nope").Return((*kube.Resource)(nil))
-	assert.Nil(t, metrics.CollectPVCs(s, "nope"))
+	assert.Nil(t, metrics.NewDescendantFinder(s).PVCs("nope"))
+}
+
+func TestDescendantFinderSnapshotsStoreOnce(t *testing.T) {
+	ks := res("ks", "Kustomization")
+	s := mocks.NewKubeStore(t)
+	s.On("GetResourceByUID", "ks").Return(ks)
+	s.On("GetResources").Return(map[string]*kube.Resource{
+		"ks": ks, "p1": res("p1", "Pod", "ks"), "c1": res("c1", "PersistentVolumeClaim", "ks"),
+	}).Once()
+
+	finder := metrics.NewDescendantFinder(s)
+	pods, err := finder.Pods("ks")
+
+	assert.NoError(t, err)
+	assert.Len(t, pods, 1)
+	assert.Len(t, finder.PVCs("ks"), 1)
 }

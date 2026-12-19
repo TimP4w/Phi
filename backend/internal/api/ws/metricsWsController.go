@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/timp4w/phi/internal/core/logging"
@@ -71,6 +72,6 @@ func (mc *MetricsWSController) handle(action string) func(realtime.Message) {
 		}
 		input.ClientID = message.ClientId
 		input.Action = action
-		mc.watchMetricsUseCase.Execute(input)
+		mc.watchMetricsUseCase.Execute(context.Background(), input)
 	}
 }

@@ -17,6 +17,9 @@
                 "produces": [
                     "application/json"
                 ],
+                "tags": [
+                    "events"
+                ],
                 "summary": "Get events",
                 "responses": {
                     "200": {
@@ -27,6 +30,12 @@
                                 "$ref": "#/definitions/kubernetes.Event"
                             }
                         }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }
@@ -35,6 +44,9 @@
             "get": {
                 "produces": [
                     "text/plain"
+                ],
+                "tags": [
+                    "resources"
                 ],
                 "summary": "Get describe YAML of a resource",
                 "parameters": [
@@ -52,6 +64,24 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    "400": {
+                        "description": "UID is required",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }
@@ -60,6 +90,9 @@
             "patch": {
                 "produces": [
                     "application/json"
+                ],
+                "tags": [
+                    "resources"
                 ],
                 "summary": "Start the reconciliation of a resource that supports it",
                 "parameters": [
@@ -77,6 +110,24 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    "400": {
+                        "description": "UID is required",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }
@@ -85,6 +136,9 @@
             "patch": {
                 "produces": [
                     "application/json"
+                ],
+                "tags": [
+                    "resources"
                 ],
                 "summary": "Resume the reconciliation of a resource that supports it",
                 "parameters": [
@@ -102,6 +156,24 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    "400": {
+                        "description": "UID is required",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }
@@ -110,6 +182,9 @@
             "patch": {
                 "produces": [
                     "application/json"
+                ],
+                "tags": [
+                    "resources"
                 ],
                 "summary": "Suspend the reconciliation of a resource that supports it",
                 "parameters": [
@@ -127,21 +202,69 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    "400": {
+                        "description": "UID is required",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }
         },
-        "/api/tree": {
+        "/api/trivy/findings/{id}": {
             "get": {
                 "produces": [
                     "application/json"
                 ],
-                "summary": "Get tree",
+                "tags": [
+                    "trivy"
+                ],
+                "summary": "Get the parsed findings of a Trivy report",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Report UID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/kubernetes.Resource"
+                            "$ref": "#/definitions/kubernetesusecases.TrivyFindings"
+                        }
+                    },
+                    "400": {
+                        "description": "UID is required",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Report not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
                         }
                     }
                 }
@@ -149,43 +272,6 @@
         }
     },
     "definitions": {
-        "kubernetes.Condition": {
-            "type": "object",
-            "properties": {
-                "lastTransitionTime": {
-                    "type": "string"
-                },
-                "message": {
-                    "type": "string"
-                },
-                "reason": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.DeploymentMetadata": {
-            "type": "object",
-            "properties": {
-                "availableReplicas": {
-                    "type": "integer"
-                },
-                "readyReplicas": {
-                    "type": "integer"
-                },
-                "replicas": {
-                    "type": "integer"
-                },
-                "updatedReplicas": {
-                    "type": "integer"
-                }
-            }
-        },
         "kubernetes.Event": {
             "type": "object",
             "properties": {
@@ -227,277 +313,55 @@
                 }
             }
         },
-        "kubernetes.FluxMetadata": {
+        "kubernetes.TrivyMetadata": {
             "type": "object",
             "properties": {
-                "isReconciling": {
-                    "type": "boolean"
+                "critical": {
+                    "type": "integer"
                 },
-                "isSuspended": {
-                    "type": "boolean"
+                "high": {
+                    "type": "integer"
                 },
-                "lastHandledReconcileAt": {
+                "low": {
+                    "type": "integer"
+                },
+                "medium": {
+                    "type": "integer"
+                },
+                "reportType": {
                     "type": "string"
+                },
+                "targetKind": {
+                    "type": "string"
+                },
+                "targetName": {
+                    "type": "string"
+                },
+                "targetNamespace": {
+                    "type": "string"
+                },
+                "unknown": {
+                    "type": "integer"
                 }
             }
         },
-        "kubernetes.GitRepositoryMetadata": {
+        "kubernetesusecases.TrivyFindings": {
             "type": "object",
             "properties": {
-                "branch": {
-                    "type": "string"
-                },
-                "commit": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "semver": {
-                    "type": "string"
-                },
-                "tag": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.HelmReleaseMetadata": {
-            "type": "object",
-            "properties": {
-                "chartName": {
-                    "type": "string"
-                },
-                "chartVersion": {
-                    "type": "string"
-                },
-                "isReconciling": {
-                    "type": "boolean"
-                },
-                "isSuspended": {
-                    "type": "boolean"
-                },
-                "sourceRef": {
-                    "$ref": "#/definitions/kubernetes.SourceRef"
-                }
-            }
-        },
-        "kubernetes.KustomizationMetadata": {
-            "type": "object",
-            "properties": {
-                "isReconciling": {
-                    "type": "boolean"
-                },
-                "isSuspended": {
-                    "type": "boolean"
-                },
-                "lastAppliedRevision": {
-                    "type": "string"
-                },
-                "lastAttemptedRevision": {
-                    "type": "string"
-                },
-                "lastHandledReconcileAt": {
-                    "type": "string"
-                },
-                "path": {
-                    "type": "string"
-                },
-                "sourceRef": {
-                    "$ref": "#/definitions/kubernetes.SourceRef"
-                }
-            }
-        },
-        "kubernetes.OCIRepositoryMetadata": {
-            "type": "object",
-            "properties": {
-                "digest": {
-                    "type": "string"
-                },
-                "semver": {
-                    "type": "string"
-                },
-                "semverFilter": {
-                    "type": "string"
-                },
-                "tag": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.PVCMetadata": {
-            "type": "object",
-            "properties": {
-                "accessModes": {
+                "items": {
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "type": "object",
+                        "additionalProperties": {}
                     }
                 },
-                "capacity": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "phase": {
+                "reportType": {
                     "type": "string"
                 },
-                "storageClass": {
-                    "type": "string"
-                },
-                "volumeMode": {
-                    "type": "string"
-                },
-                "volumeName": {
-                    "type": "string"
+                "target": {
+                    "$ref": "#/definitions/kubernetes.TrivyMetadata"
                 }
             }
-        },
-        "kubernetes.PodMetadata": {
-            "type": "object",
-            "properties": {
-                "image": {
-                    "type": "string"
-                },
-                "phase": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.Resource": {
-            "type": "object",
-            "properties": {
-                "children": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/kubernetes.Resource"
-                    }
-                },
-                "conditions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/kubernetes.Condition"
-                    }
-                },
-                "createdAt": {
-                    "type": "string"
-                },
-                "deletedAt": {
-                    "type": "string"
-                },
-                "deploymentMetadata": {
-                    "$ref": "#/definitions/kubernetes.DeploymentMetadata"
-                },
-                "events": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/kubernetes.Event"
-                    }
-                },
-                "fluxMetadata": {
-                    "$ref": "#/definitions/kubernetes.FluxMetadata"
-                },
-                "gitRepositoryMetadata": {
-                    "$ref": "#/definitions/kubernetes.GitRepositoryMetadata"
-                },
-                "group": {
-                    "type": "string"
-                },
-                "helmReleaseMetadata": {
-                    "$ref": "#/definitions/kubernetes.HelmReleaseMetadata"
-                },
-                "isFluxManaged": {
-                    "type": "boolean"
-                },
-                "kind": {
-                    "type": "string"
-                },
-                "kustomizationMetadata": {
-                    "$ref": "#/definitions/kubernetes.KustomizationMetadata"
-                },
-                "labels": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                },
-                "namespace": {
-                    "type": "string"
-                },
-                "ociRepositoryMetadata": {
-                    "$ref": "#/definitions/kubernetes.OCIRepositoryMetadata"
-                },
-                "parentIDs": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "parentRefs": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "podMetadata": {
-                    "$ref": "#/definitions/kubernetes.PodMetadata"
-                },
-                "pvcMetadata": {
-                    "$ref": "#/definitions/kubernetes.PVCMetadata"
-                },
-                "resource": {
-                    "type": "string"
-                },
-                "status": {
-                    "$ref": "#/definitions/kubernetes.Status"
-                },
-                "uid": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.SourceRef": {
-            "type": "object",
-            "properties": {
-                "kind": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "namespace": {
-                    "type": "string"
-                }
-            }
-        },
-        "kubernetes.Status": {
-            "type": "string",
-            "enum": [
-                "unknown",
-                "success",
-                "failed",
-                "pending",
-                "warning"
-            ],
-            "x-enum-varnames": [
-                "StatusUnknown",
-                "StatusSuccess",
-                "StatusFailed",
-                "StatusPending",
-                "StatusWarning"
-            ]
         }
     }
 }

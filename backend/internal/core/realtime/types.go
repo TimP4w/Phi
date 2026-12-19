@@ -10,6 +10,7 @@ type Message struct {
 
 type Listener struct {
 	ID        string
+	ClientID  string // set when the listener belongs to one client
 	OnClose   func(clientId string)
 	OnConnect func(clientId string)
 }
@@ -20,6 +21,6 @@ type MessageListener struct {
 }
 
 type ResourcePatch struct {
-	Op       string        `json:"op"`
+	Op       string         `json:"op"`
 	Resource *kube.Resource `json:"resource,omitempty"`
 }

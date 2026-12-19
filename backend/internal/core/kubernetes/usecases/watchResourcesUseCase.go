@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/realtime"
@@ -31,7 +32,7 @@ func NewWatchResourcesUseCase(
 
 // Execute discovers the cluster's API resources and starts informers for all of
 // them. The informers' initial sync populates the store.
-func (uc *WatchResourcesUseCase) Execute(in WatchResourcesInput) (struct{}, error) {
+func (uc *WatchResourcesUseCase) Execute(_ context.Context, in WatchResourcesInput) (struct{}, error) {
 	uc.logger.Info("Starting resources watcher")
 
 	apis, err := uc.kubeService.DiscoverApis()
@@ -46,12 +47,7 @@ func (uc *WatchResourcesUseCase) Execute(in WatchResourcesInput) (struct{}, erro
 }
 
 func (uc *WatchResourcesUseCase) onResourceAdd(el kube.Resource) {
-	logger := uc.logger.WithFields(map[string]interface{}{
-		"resource_kind":      el.Kind,
-		"resource_name":      el.Name,
-		"resource_namespace": el.Namespace,
-		"resource_uid":       el.UID,
-	})
+	logger := uc.logger.WithResource(el.Kind, el.Name, el.Namespace, el.UID)
 	logger.Debug("Resource added")
 
 	updated := uc.kubeStore.UpdateResource(el)
@@ -59,12 +55,14 @@ func (uc *WatchResourcesUseCase) onResourceAdd(el kube.Resource) {
 }
 
 func (uc *WatchResourcesUseCase) onResourceUpdate(oldEl, newEl kube.Resource) {
-	logger := uc.logger.WithFields(map[string]interface{}{
-		"resource_kind":      newEl.Kind,
-		"resource_name":      newEl.Name,
-		"resource_namespace": newEl.Namespace,
-		"resource_uid":       newEl.UID,
-	})
+	// A missed delete+recreate under the same name arrives as one update between two UIDs.
+	if oldEl.UID != newEl.UID {
+		uc.onResourceDelete(oldEl)
+		uc.onResourceAdd(newEl)
+		return
+	}
+
+	logger := uc.logger.WithResource(newEl.Kind, newEl.Name, newEl.Namespace, newEl.UID)
 	logger.Debug("Resource updated")
 
 	if newEl.IsDeepEqual(oldEl) {
@@ -76,12 +74,7 @@ func (uc *WatchResourcesUseCase) onResourceUpdate(oldEl, newEl kube.Resource) {
 }
 
 func (uc *WatchResourcesUseCase) onResourceDelete(el kube.Resource) {
-	logger := uc.logger.WithFields(map[string]interface{}{
-		"resource_kind":      el.Kind,
-		"resource_name":      el.Name,
-		"resource_namespace": el.Namespace,
-		"resource_uid":       el.UID,
-	})
+	logger := uc.logger.WithResource(el.Kind, el.Name, el.Namespace, el.UID)
 	logger.Debug("Resource deleted")
 
 	existing := uc.kubeStore.GetResourceByUID(el.UID)

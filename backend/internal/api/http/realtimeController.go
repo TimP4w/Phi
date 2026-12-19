@@ -33,7 +33,7 @@ func (rc *RealtimeController) HandleWs(w http.ResponseWriter, r *http.Request) {
 	}
 	// The upgrader has already replied (or hijacked the connection) by the time
 	// Execute returns, so writing to w here would only log a superfluous write.
-	if _, err := rc.upgradeConnectionUseCase.Execute(input); err != nil {
+	if _, err := rc.upgradeConnectionUseCase.Execute(r.Context(), input); err != nil {
 		logging.Logger().WithError(err).Debug("WebSocket upgrade failed")
 	}
 }

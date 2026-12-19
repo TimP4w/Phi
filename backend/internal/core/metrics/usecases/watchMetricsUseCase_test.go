@@ -1,6 +1,7 @@
 package metricsusecases
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func activeStatus() metrics.IntegrationStatus {
 func newUC(t *testing.T) (*WatchMetricsUseCase, *mocks.MetricsService, *mocks.RealtimeService) {
 	ms := mocks.NewMetricsService(t)
 	rt := mocks.NewRealtimeService(t)
-	rt.On("AddConnectionListener", mock.Anything).Maybe()
+	rt.On("AddConnectionListener", mock.Anything).Return(true).Maybe()
 	uc := newWatchMetricsUseCase(ms, rt)
 	return uc, ms, rt
 }
@@ -70,7 +71,7 @@ func TestSubscribeSendsInitialData(t *testing.T) {
 	rec := &recorder{}
 	rt.On("SendMessage", mock.Anything, "client1").Run(rec.record).Return(nil)
 
-	_, err := uc.Execute(WatchMetricsInput{
+	_, err := uc.Execute(context.Background(), WatchMetricsInput{
 		ClientID: "client1", Action: ActionStart, Channel: "tree", UIDs: []string{"u1"},
 	})
 	assert.NoError(t, err)
@@ -88,7 +89,7 @@ func TestSubscribeInactiveSendsOnlyStatus(t *testing.T) {
 	rec := &recorder{}
 	rt.On("SendMessage", mock.Anything, "client1").Run(rec.record).Return(nil)
 
-	uc.Execute(WatchMetricsInput{ClientID: "client1", Action: ActionStart, Channel: "tree", UIDs: []string{"u1"}})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "client1", Action: ActionStart, Channel: "tree", UIDs: []string{"u1"}})
 
 	// Exactly one message (STATUS) is sent when the integration is inactive.
 	assert.Eventually(t, func() bool { return rec.countOf(realtime.METRICS_STATUS) == 1 }, time.Second, 5*time.Millisecond)
@@ -102,8 +103,8 @@ func TestStopRemovesSubscription(t *testing.T) {
 	ms.On("GetStorageUsage", mock.Anything, mock.Anything).Return(map[string]metrics.StorageUsage{}, nil).Maybe()
 	rt.On("SendMessage", mock.Anything, "client1").Return(nil).Maybe()
 
-	uc.Execute(WatchMetricsInput{ClientID: "client1", Action: ActionStart, Channel: "tree", UIDs: []string{"u1"}})
-	uc.Execute(WatchMetricsInput{ClientID: "client1", Action: ActionStop, Channel: "tree"})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "client1", Action: ActionStart, Channel: "tree", UIDs: []string{"u1"}})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "client1", Action: ActionStop, Channel: "tree"})
 
 	assert.Empty(t, uc.snapshot())
 }
@@ -119,8 +120,8 @@ func TestTickFansOutPerChannel(t *testing.T) {
 	rec := &recorder{}
 	rt.On("SendMessage", mock.Anything, mock.Anything).Run(rec.record).Return(nil)
 
-	uc.Execute(WatchMetricsInput{ClientID: "c1", Action: ActionStart, Channel: "dashboard", UIDs: []string{"a"}, Nodes: true})
-	uc.Execute(WatchMetricsInput{ClientID: "c2", Action: ActionStart, Channel: "detail", UID: "det1"})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "c1", Action: ActionStart, Channel: "dashboard", UIDs: []string{"a"}, Nodes: true})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "c2", Action: ActionStart, Channel: "detail", UID: "det1"})
 
 	// Wait for both initial (async) serves to land before ticking.
 	assert.Eventually(t, func() bool { return rec.countOf(realtime.METRICS_NODES) >= 1 }, time.Second, 5*time.Millisecond)
@@ -143,13 +144,13 @@ func TestOnCloseCleansUpClient(t *testing.T) {
 	var listener realtime.Listener
 	rt.On("AddConnectionListener", mock.Anything).Run(func(args mock.Arguments) {
 		listener = args.Get(0).(realtime.Listener)
-	})
+	}).Return(true)
 	// OnClose must deregister the namespaced listener so the manager's map does
 	// not leak an entry per connection.
 	rt.On("RemoveConnectionListener", "metrics-c1").Return()
 
 	uc := newWatchMetricsUseCase(ms, rt)
-	uc.Execute(WatchMetricsInput{ClientID: "c1", Action: ActionStart, Channel: "tree", UIDs: []string{"u"}})
+	uc.Execute(context.Background(), WatchMetricsInput{ClientID: "c1", Action: ActionStart, Channel: "tree", UIDs: []string{"u"}})
 	assert.NotEmpty(t, uc.snapshot())
 
 	// OnClose is invoked with the bare client ID even though the listener is

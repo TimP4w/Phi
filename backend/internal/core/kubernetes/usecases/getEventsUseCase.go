@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/logging"
 	shared "github.com/timp4w/phi/internal/core/shared"
@@ -20,9 +21,9 @@ func NewGetEventsUseCase(KubeService kube.KubeService) shared.UseCase[GetEventsI
 	}
 }
 
-func (uc *GetEventsUseCase) Execute(in GetEventsInput) ([]kube.Event, error) {
+func (uc *GetEventsUseCase) Execute(ctx context.Context, in GetEventsInput) ([]kube.Event, error) {
 
-	events, err := uc.kubeService.GetEvents()
+	events, err := uc.kubeService.GetEvents(ctx)
 	if err != nil {
 		uc.logger.WithError(err).Error("Error while fetching events")
 		return nil, err

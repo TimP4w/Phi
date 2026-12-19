@@ -4,29 +4,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/timp4w/phi/internal/config"
 	"github.com/timp4w/phi/internal/core/logging"
 	"github.com/timp4w/phi/internal/core/realtime"
-	"github.com/timp4w/phi/internal/core/shared"
 )
 
 const (
 	readTimeout      = 90 * time.Second
 	writeTimeout     = 10 * time.Second
 	writeChannelSize = 64
+	// maxPendingBroadcasts bounds what is held back for a client awaiting its initial state.
+	maxPendingBroadcasts = 4096
 	// cap message size to prevent DoS
 	maxMessageSize = 1 << 20 // 1 MiB
 )
 
 type WebSocketManagerImpl struct {
 	clients             map[string]*websocket.Conn
-	clientWriteChans    map[string]chan []byte
+	clientWriteChans    map[string]chan [][]byte
+	pending             map[string][][]byte // broadcasts held back until a client has its initial state
 	lock                sync.RWMutex
 	upgrader            websocket.Upgrader
 	connectionListeners map[string]*realtime.Listener
@@ -34,27 +36,27 @@ type WebSocketManagerImpl struct {
 	logger              logging.PhiLogger
 }
 
-func allowedOrigin(r *http.Request) bool {
-	if os.Getenv(shared.ENV_PHI_DEV) == "true" {
-		return true
+func checkOrigin(allowedOrigin string) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" || allowedOrigin == "*" || origin == allowedOrigin {
+			return true
+		}
+		origin = strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
+		return origin == r.Host
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	origin = strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
-	return origin == r.Host
 }
 
-func NewWebSocketManager() realtime.RealtimeService {
+func NewWebSocketManager(cfg config.Config) realtime.RealtimeService {
 	upgrader := websocket.Upgrader{
-		CheckOrigin: allowedOrigin,
+		CheckOrigin: checkOrigin(cfg.AllowedOrigin),
 	}
 
 	logging.Logger().Info("Initializing WebSocket manager")
 	return &WebSocketManagerImpl{
 		clients:             make(map[string]*websocket.Conn),
-		clientWriteChans:    make(map[string]chan []byte),
+		clientWriteChans:    make(map[string]chan [][]byte),
+		pending:             make(map[string][][]byte),
 		upgrader:            upgrader,
 		connectionListeners: make(map[string]*realtime.Listener),
 		listener:            make(map[string][]*realtime.MessageListener),
@@ -96,6 +98,7 @@ func (wm *WebSocketManagerImpl) Upgrade(w http.ResponseWriter, r *http.Request) 
 	for _, fn := range onConnectCallbacks {
 		fn(clientId)
 	}
+	wm.releasePending(clientId)
 
 	conn.SetReadLimit(maxMessageSize)
 	conn.SetReadDeadline(time.Now().Add(readTimeout))
@@ -138,9 +141,10 @@ func (wm *WebSocketManagerImpl) addClient(conn *websocket.Conn) string {
 	defer wm.lock.Unlock()
 
 	clientId := uuid.New().String()
-	ch := make(chan []byte, writeChannelSize)
+	ch := make(chan [][]byte, writeChannelSize)
 	wm.clients[clientId] = conn
 	wm.clientWriteChans[clientId] = ch
+	wm.pending[clientId] = [][]byte{}
 	go wm.runWriter(clientId, conn, ch)
 	logging.Logger().WithClient(clientId).Debug("Added new WebSocket client")
 	return clientId
@@ -148,14 +152,37 @@ func (wm *WebSocketManagerImpl) addClient(conn *websocket.Conn) string {
 
 // runWriter drains the per-client write channel and sends each message with a write deadline.
 // It exits when the channel is closed or a write fails.
-func (wm *WebSocketManagerImpl) runWriter(clientId string, conn *websocket.Conn, ch <-chan []byte) {
-	for msg := range ch {
-		conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-		if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
-			wm.logger.WithClient(clientId).WithError(err).Debug("Write error, removing client")
-			wm.RemoveClientById(clientId)
-			return
+func (wm *WebSocketManagerImpl) runWriter(clientId string, conn *websocket.Conn, ch <-chan [][]byte) {
+	for batch := range ch {
+		for _, msg := range batch {
+			conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+			if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+				wm.logger.WithClient(clientId).WithError(err).Debug("Write error, removing client")
+				wm.RemoveClientById(clientId)
+				return
+			}
 		}
+	}
+}
+
+// releasePending queues the broadcasts held back during the on-connect callbacks, so
+// a change made while the initial state was being built is applied after it.
+func (wm *WebSocketManagerImpl) releasePending(clientId string) {
+	wm.lock.Lock()
+	batch := wm.pending[clientId]
+	delete(wm.pending, clientId)
+	delivered := true
+	if ch, ok := wm.clientWriteChans[clientId]; ok && len(batch) > 0 {
+		select {
+		case ch <- batch:
+		default:
+			delivered = false
+		}
+	}
+	wm.lock.Unlock()
+
+	if !delivered {
+		wm.RemoveClientById(clientId)
 	}
 }
 
@@ -171,6 +198,7 @@ func (wm *WebSocketManagerImpl) removeClientLocked(id string) []func() {
 		close(ch)
 		delete(wm.clientWriteChans, id)
 	}
+	delete(wm.pending, id)
 	conn.Close()
 	logging.Logger().WithClient(id).Debug("Removed WebSocket client")
 
@@ -196,10 +224,14 @@ func (wm *WebSocketManagerImpl) RemoveClientById(id string) {
 	callbacks = wm.removeClientLocked(id)
 }
 
-func (wm *WebSocketManagerImpl) AddConnectionListener(listener realtime.Listener) {
+func (wm *WebSocketManagerImpl) AddConnectionListener(listener realtime.Listener) bool {
 	wm.lock.Lock()
 	defer wm.lock.Unlock()
+	if _, connected := wm.clients[listener.ClientID]; listener.ClientID != "" && !connected {
+		return false
+	}
 	wm.connectionListeners[listener.ID] = &listener
+	return true
 }
 
 func (wm *WebSocketManagerImpl) RemoveConnectionListener(ID string) {
@@ -215,20 +247,28 @@ func (wm *WebSocketManagerImpl) Broadcast(message realtime.Message) error {
 		return err
 	}
 
-	wm.lock.RLock()
+	wm.lock.Lock()
 	wm.logger.WithFields(map[string]any{
 		"message_type": message.Type,
 		"client_count": len(wm.clientWriteChans),
 	}).Debug("Broadcasting message to clients")
 	var slowClients []string
 	for id, ch := range wm.clientWriteChans {
+		if held, syncing := wm.pending[id]; syncing {
+			if len(held) >= maxPendingBroadcasts {
+				slowClients = append(slowClients, id)
+				continue
+			}
+			wm.pending[id] = append(held, msg)
+			continue
+		}
 		select {
-		case ch <- msg:
+		case ch <- [][]byte{msg}:
 		default:
 			slowClients = append(slowClients, id)
 		}
 	}
-	wm.lock.RUnlock()
+	wm.lock.Unlock()
 
 	for _, id := range slowClients {
 		wm.logger.WithField(string(logging.ClientID), id).Debug("Slow client, removing")
@@ -259,7 +299,7 @@ func (wm *WebSocketManagerImpl) SendMessage(message realtime.Message, clientId s
 
 	bufferFull := false
 	select {
-	case ch <- msg:
+	case ch <- [][]byte{msg}:
 	default:
 		bufferFull = true
 	}

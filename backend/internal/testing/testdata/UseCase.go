@@ -5,6 +5,8 @@
 package mocks
 
 import (
+	"context"
+
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -36,8 +38,8 @@ func (_m *UseCase[I, O]) EXPECT() *UseCase_Expecter[I, O] {
 }
 
 // Execute provides a mock function for the type UseCase
-func (_mock *UseCase[I, O]) Execute(v I) (O, error) {
-	ret := _mock.Called(v)
+func (_mock *UseCase[I, O]) Execute(context1 context.Context, v I) (O, error) {
+	ret := _mock.Called(context1, v)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Execute")
@@ -45,18 +47,18 @@ func (_mock *UseCase[I, O]) Execute(v I) (O, error) {
 
 	var r0 O
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(I) (O, error)); ok {
-		return returnFunc(v)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, I) (O, error)); ok {
+		return returnFunc(context1, v)
 	}
-	if returnFunc, ok := ret.Get(0).(func(I) O); ok {
-		r0 = returnFunc(v)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, I) O); ok {
+		r0 = returnFunc(context1, v)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(O)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(I) error); ok {
-		r1 = returnFunc(v)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, I) error); ok {
+		r1 = returnFunc(context1, v)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -69,19 +71,25 @@ type UseCase_Execute_Call[I any, O any] struct {
 }
 
 // Execute is a helper method to define mock.On call
+//   - context1 context.Context
 //   - v I
-func (_e *UseCase_Expecter[I, O]) Execute(v interface{}) *UseCase_Execute_Call[I, O] {
-	return &UseCase_Execute_Call[I, O]{Call: _e.mock.On("Execute", v)}
+func (_e *UseCase_Expecter[I, O]) Execute(context1 interface{}, v interface{}) *UseCase_Execute_Call[I, O] {
+	return &UseCase_Execute_Call[I, O]{Call: _e.mock.On("Execute", context1, v)}
 }
 
-func (_c *UseCase_Execute_Call[I, O]) Run(run func(v I)) *UseCase_Execute_Call[I, O] {
+func (_c *UseCase_Execute_Call[I, O]) Run(run func(context1 context.Context, v I)) *UseCase_Execute_Call[I, O] {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 I
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(I)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 I
+		if args[1] != nil {
+			arg1 = args[1].(I)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -92,7 +100,7 @@ func (_c *UseCase_Execute_Call[I, O]) Return(v1 O, err error) *UseCase_Execute_C
 	return _c
 }
 
-func (_c *UseCase_Execute_Call[I, O]) RunAndReturn(run func(v I) (O, error)) *UseCase_Execute_Call[I, O] {
+func (_c *UseCase_Execute_Call[I, O]) RunAndReturn(run func(context1 context.Context, v I) (O, error)) *UseCase_Execute_Call[I, O] {
 	_c.Call.Return(run)
 	return _c
 }

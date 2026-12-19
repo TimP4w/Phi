@@ -24,6 +24,7 @@ type WatchLogsUseCase struct {
 type WatchLogsUseCaseInput struct {
 	ClientID   string
 	ResourceID string
+	Stop       bool // ends the client's current log stream; ResourceID is ignored
 }
 
 func NewWatchLogsUseCase(
@@ -40,11 +41,16 @@ func NewWatchLogsUseCase(
 	}
 }
 
-func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) {
+func (uc *WatchLogsUseCase) Execute(_ context.Context, in WatchLogsUseCaseInput) (struct{}, error) {
 	logger := uc.logger.WithFields(map[string]any{
 		"client_id":   in.ClientID,
 		"resource_id": in.ResourceID,
 	})
+
+	if in.Stop {
+		uc.stop(in.ClientID)
+		return struct{}{}, nil
+	}
 
 	logger.Debug("Client subscribed to logs")
 
@@ -67,20 +73,19 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 	uc.watchers[in.ClientID] = cancel
 	uc.mu.Unlock()
 
-	listener := realtime.Listener{
-		ID: in.ClientID,
+	connected := uc.realtimeService.AddConnectionListener(realtime.Listener{
+		ID:       in.ClientID,
+		ClientID: in.ClientID,
 		OnClose: func(clientID string) {
 			if clientID == in.ClientID {
-				logger.Debug("Cancelled log subscription")
-				cancel()
-				uc.realtimeService.RemoveConnectionListener(in.ClientID)
-				uc.mu.Lock()
-				delete(uc.watchers, in.ClientID)
-				uc.mu.Unlock()
+				uc.stop(clientID)
 			}
 		},
+	})
+	if !connected {
+		uc.stop(in.ClientID)
+		return struct{}{}, nil
 	}
-	uc.realtimeService.AddConnectionListener(listener)
 
 	logger.WithFields(map[string]any{
 		"pod_name":      pod.Name,
@@ -88,7 +93,7 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 	}).Info("Starting log watch")
 
 	go func() {
-		err := uc.kubeService.WatchLogs(*pod, ctx, func(logEntry kubernetes.KubeLog) {
+		err := uc.kubeService.WatchLogs(ctx, *pod, func(logEntry kubernetes.KubeLog) {
 			uc.onLog(in.ClientID, in.ResourceID, logEntry)
 		})
 		if err != nil {
@@ -97,6 +102,17 @@ func (uc *WatchLogsUseCase) Execute(in WatchLogsUseCaseInput) (struct{}, error) 
 	}()
 
 	return struct{}{}, nil
+}
+
+func (uc *WatchLogsUseCase) stop(clientID string) {
+	uc.mu.Lock()
+	if cancel, exists := uc.watchers[clientID]; exists {
+		cancel()
+		delete(uc.watchers, clientID)
+	}
+	uc.mu.Unlock()
+	uc.realtimeService.RemoveConnectionListener(clientID)
+	uc.logger.WithClient(clientID).Debug("Cancelled log subscription")
 }
 
 func (uc *WatchLogsUseCase) onLog(clientID string, uid string, log kubernetes.KubeLog) error {

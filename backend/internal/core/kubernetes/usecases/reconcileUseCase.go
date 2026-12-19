@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/timp4w/phi/internal/core/kubernetes"
@@ -27,7 +28,7 @@ func NewReconcileUseCase(FluxService kubernetes.FluxService, KubeStore kubernete
 	}
 }
 
-func (uc *ReconcileUseCase) Execute(in ReconcileInput) (struct{}, error) {
+func (uc *ReconcileUseCase) Execute(ctx context.Context, in ReconcileInput) (struct{}, error) {
 	logger := uc.logger.WithField(string(logging.ResourceUID), in.ResourceUid)
 
 	el := uc.kubeStore.GetResourceByUID(in.ResourceUid)
@@ -35,7 +36,7 @@ func (uc *ReconcileUseCase) Execute(in ReconcileInput) (struct{}, error) {
 		logger.Warn("Resource not found")
 		return struct{}{}, fmt.Errorf("resource with uid %s not found: %w", in.ResourceUid, kubernetes.ErrNotFound)
 	}
-	_, err := uc.fluxService.Reconcile(*el)
+	_, err := uc.fluxService.Reconcile(ctx, *el)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to reconcile resource")
 		return struct{}{}, fmt.Errorf("failed to reconcile resource: %w", err)

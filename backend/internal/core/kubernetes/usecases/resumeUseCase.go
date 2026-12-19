@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/timp4w/phi/internal/core/kubernetes"
@@ -27,7 +28,7 @@ func NewResumeUseCase(FluxService kubernetes.FluxService, KubeStore kubernetes.K
 	}
 }
 
-func (uc *ResumeUseCase) Execute(input ResumeUseCaseInput) (struct{}, error) {
+func (uc *ResumeUseCase) Execute(ctx context.Context, input ResumeUseCaseInput) (struct{}, error) {
 	logger := uc.logger.WithField(string(logging.ResourceUID), input.UID)
 
 	el := uc.kubeStore.GetResourceByUID(input.UID)
@@ -35,7 +36,7 @@ func (uc *ResumeUseCase) Execute(input ResumeUseCaseInput) (struct{}, error) {
 		logger.Warn("Resource not found")
 		return struct{}{}, fmt.Errorf("resource with uid %s not found: %w", input.UID, kubernetes.ErrNotFound)
 	}
-	_, err := uc.fluxService.Resume(*el)
+	_, err := uc.fluxService.Resume(ctx, *el)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to resume resource")
 		return struct{}{}, fmt.Errorf("failed to resume resource: %w", err)

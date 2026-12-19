@@ -1,7 +1,9 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"errors"
+	"github.com/stretchr/testify/mock"
 	"testing"
 	"time"
 
@@ -30,10 +32,10 @@ func TestGetEventsUseCaseExecuteSuccess(t *testing.T) {
 			ResourceUID:   "res-123",
 		},
 	}
-	mockKubeSvc.On("GetEvents").Return(expectedEvents, nil)
+	mockKubeSvc.On("GetEvents", mock.Anything).Return(expectedEvents, nil)
 
 	useCase := NewGetEventsUseCase(mockKubeSvc)
-	result, err := useCase.Execute(struct{}{})
+	result, err := useCase.Execute(context.Background(), struct{}{})
 
 	assert.NoError(t, err)
 	assert.Equal(t, expectedEvents, result)
@@ -42,10 +44,10 @@ func TestGetEventsUseCaseExecuteSuccess(t *testing.T) {
 
 func TestGetEventsUseCaseExecuteError(t *testing.T) {
 	mockKubeSvc := mocks.NewKubeService(t)
-	mockKubeSvc.On("GetEvents").Return([]kubernetes.Event{}, errors.New("kube error"))
+	mockKubeSvc.On("GetEvents", mock.Anything).Return([]kubernetes.Event{}, errors.New("kube error"))
 
 	useCase := NewGetEventsUseCase(mockKubeSvc)
-	result, err := useCase.Execute(struct{}{})
+	result, err := useCase.Execute(context.Background(), struct{}{})
 
 	assert.Error(t, err)
 	assert.Nil(t, result)

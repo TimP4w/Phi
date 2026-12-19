@@ -5,20 +5,20 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/timp4w/phi/internal/config"
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	"github.com/timp4w/phi/internal/core/logging"
-	"github.com/timp4w/phi/internal/core/shared"
 
 	"sigs.k8s.io/yaml"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -45,6 +45,8 @@ const (
 	// maxLogLineSize caps a single log line; bufio.Scanner otherwise stops the
 	// stream at its 64 KiB default.
 	maxLogLineSize = 4 << 20
+	// maxLogChunkSize splits long lines into several log messages for the UI.
+	maxLogChunkSize = 1000
 	// eventsInformerKey reserves a stop channel for the typed Events informer,
 	// distinct from the dynamic "events." informer started by WatchResources.
 	eventsInformerKey = "events.core/typed"
@@ -71,7 +73,7 @@ func (l KubeClientLogger) HandleWarningHeader(code int, agent, text string) {
 	}).Warn(text)
 }
 
-func NewKubeServiceImpl() kube.KubeService {
+func NewKubeServiceImpl(cfg config.Config) kube.KubeService {
 	logger := logging.Logger()
 	logger.Debug("Creating new KubeServiceImpl")
 
@@ -80,19 +82,15 @@ func NewKubeServiceImpl() kube.KubeService {
 
 	cf := genericclioptions.NewConfigFlags(false)
 
-	isDev := os.Getenv(shared.ENV_PHI_DEV)
-
-	if isDev == "true" {
-		kubeconfigPath := os.Getenv(shared.ENV_PHI_KUBE_CONFIG_PATH)
-		kubeconfigPathCopy := kubeconfigPath // ensure the pointer is to a variable that outlives the block
-		cf.KubeConfig = &kubeconfigPathCopy
+	if cfg.Dev {
+		cf.KubeConfig = &cfg.KubeConfigPath
 		restConfig, err = cf.ToRESTConfig()
 	} else {
 		restConfig, err = rest.InClusterConfig()
 	}
 
 	if err != nil {
-		if isDev == "true" {
+		if cfg.Dev {
 			logging.Logger().WithError(err).Fatal("Error loading kubeconfig (dev mode)")
 		} else {
 			logging.Logger().WithError(err).Fatal("Error creating in-cluster config")
@@ -101,20 +99,8 @@ func NewKubeServiceImpl() kube.KubeService {
 
 	restConfig.WarningHandler = KubeClientLogger{}
 
-	qps := 1000
-	burst := 1000
-	if qpsEnv := os.Getenv(shared.PHI_KUBE_QPS); qpsEnv != "" {
-		if parsedQPS, err := strconv.Atoi(qpsEnv); err == nil {
-			qps = parsedQPS
-		}
-	}
-	if burstEnv := os.Getenv(shared.PHI_KUBE_BURST); burstEnv != "" {
-		if parsedBurst, err := strconv.Atoi(burstEnv); err == nil {
-			burst = parsedBurst
-		}
-	}
-	restConfig.QPS = float32(qps)
-	restConfig.Burst = burst
+	restConfig.QPS = float32(cfg.KubeQPS)
+	restConfig.Burst = cfg.KubeBurst
 
 	dynamicClient, err := dynamic.NewForConfig(restConfig)
 	if err != nil {
@@ -142,8 +128,8 @@ func NewKubeServiceImpl() kube.KubeService {
 	return service
 }
 
-func (k *KubeServiceImpl) GetResourceYAML(resource kube.Resource) ([]byte, error) {
-	unstructuredObj, err := k.findKubeResource(resource)
+func (k *KubeServiceImpl) GetResourceYAML(ctx context.Context, resource kube.Resource) ([]byte, error) {
+	unstructuredObj, err := k.findKubeResource(ctx, resource)
 	if err != nil {
 		return nil, err
 	}
@@ -187,13 +173,13 @@ func redactSecretData(obj *unstructured.Unstructured) {
 	}
 }
 
-func (k *KubeServiceImpl) WatchLogs(pod kube.Resource, ctx context.Context, onLog func(kube.KubeLog)) error {
+func (k *KubeServiceImpl) WatchLogs(ctx context.Context, pod kube.Resource, onLog func(kube.KubeLog)) error {
 	if pod.Kind != "Pod" {
 		return fmt.Errorf("resource is not a pod")
 	}
 	count := int64(100)
 
-	podResource, err := k.findKubeResource(pod)
+	podResource, err := k.findKubeResource(ctx, pod)
 	if err != nil {
 		return fmt.Errorf("failed to get pod resource: %w", err)
 	}
@@ -236,9 +222,9 @@ func scanLogLines(ctx context.Context, r io.Reader, container string, onLog func
 		if ctx.Err() != nil {
 			return
 		}
-		for _, chunk := range chunks(sc.Text(), 1000) {
-			timestamp, message := parseMessage(chunk)
-			onLog(kube.KubeLog{Timestamp: timestamp, Message: message, Container: container})
+		timestamp, message := parseMessage(sc.Text())
+		for _, chunk := range chunks(message, maxLogChunkSize) {
+			onLog(kube.KubeLog{Timestamp: timestamp, Message: chunk, Container: container})
 		}
 	}
 	if err := sc.Err(); err != nil && ctx.Err() == nil {
@@ -251,8 +237,8 @@ func (k *KubeServiceImpl) WatchResources(apis []kube.ApiResource, addFunc func(k
 
 	var synced []cache.InformerSynced
 	for _, api := range apis {
-		if informer := k.startInformer(api, handlers); informer != nil {
-			synced = append(synced, informer.HasSynced)
+		if hasSynced := k.startInformer(api, handlers); hasSynced != nil {
+			synced = append(synced, hasSynced)
 		}
 	}
 
@@ -268,8 +254,8 @@ func (k *KubeServiceImpl) WatchResources(apis []kube.ApiResource, addFunc func(k
 	logging.Logger().WithField("informer_count", len(synced)).Info("Informer caches synced")
 }
 
-func (k *KubeServiceImpl) GetEvents() ([]kube.Event, error) {
-	kubeEvents, err := k.clientSet.CoreV1().Events("").List(context.TODO(), metav1.ListOptions{})
+func (k *KubeServiceImpl) GetEvents(ctx context.Context) ([]kube.Event, error) {
+	kubeEvents, err := k.clientSet.CoreV1().Events("").List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return []kube.Event{}, err
 	}
@@ -311,11 +297,11 @@ type resourceHandlers struct {
 }
 
 // startInformer creates and runs an informer for the given API resource, unless one
-// is already running for it. It returns the informer, or nil if it was already
-// being watched. Informers are keyed by resource name + group (version excluded):
+// is already running for it. It returns a check for the initial sync, or nil if the
+// resource was already being watched. Informers are keyed by resource name + group (version excluded):
 // all versions of a resource serve the same objects, and the version started via
 // discovery may differ from a CRD's storage version.
-func (k *KubeServiceImpl) startInformer(api kube.ApiResource, handlers resourceHandlers) cache.SharedIndexInformer {
+func (k *KubeServiceImpl) startInformer(api kube.ApiResource, handlers resourceHandlers) cache.InformerSynced {
 	stopCh, ok := k.reserveInformer(api.Name + "." + api.Group)
 	if !ok {
 		return nil
@@ -335,6 +321,20 @@ func (k *KubeServiceImpl) startInformer(api kube.ApiResource, handlers resourceH
 			logging.Logger().WithError(err).Warn("Could not install Secret data transform")
 		}
 	}
+	// A type Phi may not list never syncs; count it as done so it cannot stall startup.
+	var forbidden atomic.Bool
+	err := informer.SetWatchErrorHandler(func(r *cache.Reflector, err error) {
+		if !apierrors.IsForbidden(err) {
+			cache.DefaultWatchErrorHandler(context.Background(), r, err)
+			return
+		}
+		if !forbidden.Swap(true) {
+			logging.Logger().WithError(err).WithField("resource", api.Name).Warn("Not allowed to list resource type; it will not be shown")
+		}
+	})
+	if err != nil {
+		logging.Logger().WithError(err).Warn("Could not install watch error handler")
+	}
 	informer.AddEventHandler(k.resourceEventHandler(api.Name, handlers))
 	go informer.Run(stopCh)
 
@@ -343,7 +343,7 @@ func (k *KubeServiceImpl) startInformer(api kube.ApiResource, handlers resourceH
 		"version":  api.Version,
 		"group":    api.Group,
 	}).Debug("Started informer")
-	return informer
+	return func() bool { return informer.HasSynced() || forbidden.Load() }
 }
 
 // reserveInformer registers a stop channel under key; ok is false when an
@@ -446,17 +446,11 @@ func crdToApiResource(u *unstructured.Unstructured) (kube.ApiResource, error) {
 	return kube.ApiResource{Group: group, Version: version, Name: plural, Kind: kind}, nil
 }
 
-func (k *KubeServiceImpl) PatchResource(pr kube.PatchableResource) (*kube.Resource, error) {
+func (k *KubeServiceImpl) PatchResource(ctx context.Context, pr kube.PatchableResource) (*kube.Resource, error) {
 	el := pr.ResourceMeta()
 	gvr := k.gvrFromResource(el)
 
-	logger := logging.Logger().WithFields(map[string]interface{}{
-		"resource_kind":      el.Kind,
-		"resource_name":      el.Name,
-		"resource_namespace": el.Namespace,
-		"resource_uid":       el.UID,
-		"gvr":                gvr,
-	})
+	logger := logging.Logger().WithResource(el.Kind, el.Name, el.Namespace, el.UID).WithField("gvr", gvr)
 
 	patchBytes, err := pr.PatchJSON()
 	if err != nil {
@@ -479,14 +473,14 @@ func (k *KubeServiceImpl) PatchResource(pr kube.PatchableResource) (*kube.Resour
 		"patch_size": len(patchBytes),
 	}).Debug("Sending patch request to Kubernetes API")
 
-	result, err := resourceInterface.Patch(context.TODO(), el.Name, patchType, patchBytes, metav1.PatchOptions{})
+	result, err := resourceInterface.Patch(ctx, el.Name, patchType, patchBytes, metav1.PatchOptions{})
 	if err != nil {
 		logger.WithFields(map[string]interface{}{
 			"error":      err.Error(),
 			"patch_type": string(patchType),
 			"patch_json": string(patchBytes),
 		}).Error("Kubernetes API rejected patch request")
-		return nil, fmt.Errorf("failed to patch resource: %w", err)
+		return nil, fmt.Errorf("failed to patch resource: %w", translateNotFound(err))
 	}
 
 	logger.Debug("Successfully patched resource")
@@ -506,19 +500,28 @@ func (k *KubeServiceImpl) gvrFromResource(el kube.Resource) schema.GroupVersionR
 	}
 }
 
+// translateNotFound makes an API server 404 match kube.ErrNotFound, so callers
+// need no knowledge of client-go errors.
+func translateNotFound(err error) error {
+	if apierrors.IsNotFound(err) {
+		return fmt.Errorf("%w: %w", kube.ErrNotFound, err)
+	}
+	return err
+}
+
 // findKubeResource retrieves a Kubernetes resource by its kind, name, and namespace.
-func (k *KubeServiceImpl) findKubeResource(el kube.Resource) (unstructured.Unstructured, error) {
+func (k *KubeServiceImpl) findKubeResource(ctx context.Context, el kube.Resource) (unstructured.Unstructured, error) {
 	gvr := k.gvrFromResource(el)
 
 	var unstructuredObj *unstructured.Unstructured
 	var err error
 	if el.Namespace != "" {
-		unstructuredObj, err = k.dynamicClient.Resource(gvr).Namespace(el.Namespace).Get(context.TODO(), el.Name, metav1.GetOptions{})
+		unstructuredObj, err = k.dynamicClient.Resource(gvr).Namespace(el.Namespace).Get(ctx, el.Name, metav1.GetOptions{})
 	} else {
-		unstructuredObj, err = k.dynamicClient.Resource(gvr).Get(context.TODO(), el.Name, metav1.GetOptions{})
+		unstructuredObj, err = k.dynamicClient.Resource(gvr).Get(ctx, el.Name, metav1.GetOptions{})
 	}
 	if err != nil {
-		return unstructured.Unstructured{}, fmt.Errorf("failed to get resource: %w", err)
+		return unstructured.Unstructured{}, fmt.Errorf("failed to get resource: %w", translateNotFound(err))
 	}
 
 	return *unstructuredObj, nil

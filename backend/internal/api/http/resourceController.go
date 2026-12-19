@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
@@ -68,9 +67,9 @@ func (rc *ResourceController) GetDescribe(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Resource uid is required", http.StatusBadRequest)
 		return
 	}
-	yamlData, err := rc.getResourceYAMLUseCase.Execute(kubernetesusecases.GetResourceYAMLInput{ResourceUid: resourceUid})
+	yamlData, err := rc.getResourceYAMLUseCase.Execute(r.Context(), kubernetesusecases.GetResourceYAMLInput{ResourceUid: resourceUid})
 	if err != nil {
-		if isNotFound(err) {
+		if errors.Is(err, kube.ErrNotFound) {
 			http.Error(w, "Resource not found", http.StatusNotFound)
 			return
 		}
@@ -96,7 +95,7 @@ func (rc *ResourceController) GetDescribe(w http.ResponseWriter, r *http.Request
 // @Router /api/resource/{id}/reconcile [patch]
 func (rc *ResourceController) PatchReconcile(w http.ResponseWriter, r *http.Request) {
 	rc.handleResourceMutation(w, r, "reconcile", func(uid string) error {
-		_, err := rc.reconcileUseCase.Execute(kubernetesusecases.ReconcileInput{ResourceUid: uid})
+		_, err := rc.reconcileUseCase.Execute(r.Context(), kubernetesusecases.ReconcileInput{ResourceUid: uid})
 		return err
 	})
 }
@@ -113,7 +112,7 @@ func (rc *ResourceController) PatchReconcile(w http.ResponseWriter, r *http.Requ
 // @Router /api/resource/{id}/suspend [patch]
 func (rc *ResourceController) PatchSuspend(w http.ResponseWriter, r *http.Request) {
 	rc.handleResourceMutation(w, r, "suspend", func(uid string) error {
-		_, err := rc.suspendUseCase.Execute(kubernetesusecases.SuspendUseCaseInput{UID: uid})
+		_, err := rc.suspendUseCase.Execute(r.Context(), kubernetesusecases.SuspendUseCaseInput{UID: uid})
 		return err
 	})
 }
@@ -130,15 +129,9 @@ func (rc *ResourceController) PatchSuspend(w http.ResponseWriter, r *http.Reques
 // @Router /api/resource/{id}/resume [patch]
 func (rc *ResourceController) PatchResume(w http.ResponseWriter, r *http.Request) {
 	rc.handleResourceMutation(w, r, "resume", func(uid string) error {
-		_, err := rc.resumeUseCase.Execute(kubernetesusecases.ResumeUseCaseInput{UID: uid})
+		_, err := rc.resumeUseCase.Execute(r.Context(), kubernetesusecases.ResumeUseCaseInput{UID: uid})
 		return err
 	})
-}
-
-// isNotFound covers both a miss in the store and an object deleted from the
-// cluster between the store lookup and the API call.
-func isNotFound(err error) bool {
-	return errors.Is(err, kube.ErrNotFound) || apierrors.IsNotFound(err)
 }
 
 func (rc *ResourceController) handleResourceMutation(w http.ResponseWriter, r *http.Request, action string, execute func(string) error) {
@@ -149,7 +142,7 @@ func (rc *ResourceController) handleResourceMutation(w http.ResponseWriter, r *h
 	}
 
 	if err := execute(uid); err != nil {
-		if isNotFound(err) {
+		if errors.Is(err, kube.ErrNotFound) {
 			http.Error(w, "Resource not found", http.StatusNotFound)
 			return
 		}
@@ -179,7 +172,7 @@ func (rc *ResourceController) GetTrivyFindings(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	findings, err := rc.getTrivyFindingsUseCase.Execute(kubernetesusecases.GetTrivyFindingsInput{ResourceUid: reportUid})
+	findings, err := rc.getTrivyFindingsUseCase.Execute(r.Context(), kubernetesusecases.GetTrivyFindingsInput{ResourceUid: reportUid})
 	if err != nil {
 		if errors.Is(err, kube.ErrNotFound) {
 			http.Error(w, "Report not found", http.StatusNotFound)
@@ -204,11 +197,11 @@ func (rc *ResourceController) GetTrivyFindings(w http.ResponseWriter, r *http.Re
 // @Summary Get events
 // @Tags events
 // @Produce json
-// @Success 200 {array} kube.Event
+// @Success 200 {array} kubernetes.Event
 // @Failure 500 {string} string "Internal server error"
 // @Router /api/events [get]
 func (rc *ResourceController) GetEvents(w http.ResponseWriter, r *http.Request) {
-	events, err := rc.getEventsUseCase.Execute(struct{}{})
+	events, err := rc.getEventsUseCase.Execute(r.Context(), struct{}{})
 	if err != nil {
 		logging.Logger().WithError(err).Error("Could not get events")
 		http.Error(w, "Could not get events", http.StatusInternalServerError)

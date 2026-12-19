@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/timp4w/phi/internal/core/kubernetes"
@@ -26,7 +27,7 @@ func NewGetResourceYAMLUseCase(KubeService kubernetes.KubeService, KubeStore kub
 	}
 }
 
-func (uc *GetResourceYAMLUseCase) Execute(in GetResourceYAMLInput) ([]byte, error) {
+func (uc *GetResourceYAMLUseCase) Execute(ctx context.Context, in GetResourceYAMLInput) ([]byte, error) {
 	logger := uc.logger.WithField(string(logging.ResourceUID), in.ResourceUid)
 
 	resource := uc.kubeStore.GetResourceByUID(in.ResourceUid)
@@ -38,7 +39,7 @@ func (uc *GetResourceYAMLUseCase) Execute(in GetResourceYAMLInput) ([]byte, erro
 		return nil, fmt.Errorf("resource not found: %w", kubernetes.ErrNotFound)
 	}
 
-	yaml, err := uc.kubeService.GetResourceYAML(*resource)
+	yaml, err := uc.kubeService.GetResourceYAML(ctx, *resource)
 	if err != nil {
 		return nil, err
 	}

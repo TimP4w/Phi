@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestWatchResources_Execute_DiscoversApisAndWatches(t *testing.T) {
 	kubeSvc.On("DiscoverApis").Return(apis, nil)
 	kubeSvc.On("WatchResources", apis, mock.Anything, mock.Anything, mock.Anything).Return()
 
-	_, err := uc.Execute(WatchResourcesInput{})
+	_, err := uc.Execute(context.Background(), WatchResourcesInput{})
 
 	assert.NoError(t, err)
 	kubeSvc.AssertCalled(t, "WatchResources", apis, mock.Anything, mock.Anything, mock.Anything)
@@ -109,7 +110,7 @@ func TestWatchResources_Execute_DiscoverApisError(t *testing.T) {
 
 	kubeSvc.On("DiscoverApis").Return(nil, errors.New("discovery failed"))
 
-	_, err := uc.Execute(WatchResourcesInput{})
+	_, err := uc.Execute(context.Background(), WatchResourcesInput{})
 
 	assert.Error(t, err)
 	kubeSvc.AssertNotCalled(t, "WatchResources", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -132,4 +133,21 @@ func TestWatchResources_BroadcastsPatch(t *testing.T) {
 	uc.onResourceAdd(res)
 
 	rtSvc.AssertExpectations(t)
+}
+
+func TestWatchResources_onResourceUpdate_NewUIDReplacesOldResource(t *testing.T) {
+	uc, _, store, rtSvc := makeWatchResourcesUseCase(t)
+	old := kube.Resource{UID: "old-uid", Kind: "Pod", Name: "db-0"}
+	recreated := kube.Resource{UID: "new-uid", Kind: "Pod", Name: "db-0"}
+	store.On("GetResourceByUID", "old-uid").Return(&old).Once()
+	store.On("GetResourceByUID", "old-uid").Return((*kube.Resource)(nil)).Once()
+	store.On("FindChildrenResourcesByRef", mock.Anything).Return([]kube.Resource{})
+	store.On("RemoveResource", "old-uid").Return().Once()
+	store.On("UpdateResource", recreated).Return(&recreated).Once()
+	expectBroadcastPatch(rtSvc, realtime.PatchOpDelete)
+	expectBroadcastPatch(rtSvc, realtime.PatchOpUpsert)
+
+	uc.onResourceUpdate(old, recreated)
+
+	rtSvc.AssertNumberOfCalls(t, "Broadcast", 2)
 }

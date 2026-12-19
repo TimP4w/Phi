@@ -23,23 +23,6 @@ type mcpTools struct {
 	metricsSvc      metrics.MetricsService
 }
 
-// negativePolarityConditions are healthy when False and failing when True.
-var negativePolarityConditions = map[string]bool{
-	"Stalled":            true,
-	"Reconciling":        true,
-	"MemoryPressure":     true,
-	"DiskPressure":       true,
-	"PIDPressure":        true,
-	"NetworkUnavailable": true,
-}
-
-func isFailingCondition(c kube.Condition) bool {
-	if negativePolarityConditions[c.Type] {
-		return c.Status == "True"
-	}
-	return c.Status != "True"
-}
-
 func getStringArg(args map[string]interface{}, key string) string {
 	if v, ok := args[key]; ok {
 		if s, ok := v.(string); ok {
@@ -111,13 +94,13 @@ func (t *mcpTools) listResources(_ context.Context, req mcplib.CallToolRequest) 
 	return mcplib.NewToolResultText(fmt.Sprintf("Found %d resource(s):\n\n%s", count, sb.String())), nil
 }
 
-func (t *mcpTools) getResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (t *mcpTools) getResource(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	resource, errResult := t.requireResource(req)
 	if errResult != nil {
 		return errResult, nil
 	}
 
-	yamlBytes, err := t.getResourceYAML.Execute(kubernetesusecases.GetResourceYAMLInput{ResourceUid: resource.UID})
+	yamlBytes, err := t.getResourceYAML.Execute(ctx, kubernetesusecases.GetResourceYAMLInput{ResourceUid: resource.UID})
 	if err != nil {
 		yamlBytes = []byte(fmt.Sprintf("(could not fetch YAML: %v)", err))
 	}
@@ -191,7 +174,7 @@ func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequ
 
 	var failing []kube.Condition
 	for _, c := range resource.Conditions {
-		if isFailingCondition(c) {
+		if c.IsFailing() {
 			failing = append(failing, c)
 		}
 	}
@@ -233,12 +216,12 @@ func (t *mcpTools) diagnoseResource(ctx context.Context, req mcplib.CallToolRequ
 	return mcplib.NewToolResultText(sb.String()), nil
 }
 
-func (t *mcpTools) getEvents(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (t *mcpTools) getEvents(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	args := req.GetArguments()
 	nsFilter := getStringArg(args, "namespace")
 	uidFilter := getStringArg(args, "uid")
 
-	events, err := t.getEventsUC.Execute(kubernetesusecases.GetEventsInput{})
+	events, err := t.getEventsUC.Execute(ctx, kubernetesusecases.GetEventsInput{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get events: %w", err)
 	}
@@ -263,34 +246,34 @@ func (t *mcpTools) getEvents(_ context.Context, req mcplib.CallToolRequest) (*mc
 	return mcplib.NewToolResultText(fmt.Sprintf("Found %d event(s):\n\n%s", count, sb.String())), nil
 }
 
-func (t *mcpTools) reconcileResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (t *mcpTools) reconcileResource(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	uid, errResult := requireUID(req)
 	if errResult != nil {
 		return errResult, nil
 	}
-	if _, err := t.reconcileUC.Execute(kubernetesusecases.ReconcileInput{ResourceUid: uid}); err != nil {
+	if _, err := t.reconcileUC.Execute(ctx, kubernetesusecases.ReconcileInput{ResourceUid: uid}); err != nil {
 		return mcplib.NewToolResultError(err.Error()), nil
 	}
 	return mcplib.NewToolResultText(fmt.Sprintf("reconciliation triggered for resource %s", uid)), nil
 }
 
-func (t *mcpTools) suspendResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (t *mcpTools) suspendResource(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	uid, errResult := requireUID(req)
 	if errResult != nil {
 		return errResult, nil
 	}
-	if _, err := t.suspendUC.Execute(kubernetesusecases.SuspendUseCaseInput{UID: uid}); err != nil {
+	if _, err := t.suspendUC.Execute(ctx, kubernetesusecases.SuspendUseCaseInput{UID: uid}); err != nil {
 		return mcplib.NewToolResultError(err.Error()), nil
 	}
 	return mcplib.NewToolResultText(fmt.Sprintf("resource %s suspended", uid)), nil
 }
 
-func (t *mcpTools) resumeResource(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (t *mcpTools) resumeResource(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	uid, errResult := requireUID(req)
 	if errResult != nil {
 		return errResult, nil
 	}
-	if _, err := t.resumeUC.Execute(kubernetesusecases.ResumeUseCaseInput{UID: uid}); err != nil {
+	if _, err := t.resumeUC.Execute(ctx, kubernetesusecases.ResumeUseCaseInput{UID: uid}); err != nil {
 		return mcplib.NewToolResultError(err.Error()), nil
 	}
 	return mcplib.NewToolResultText(fmt.Sprintf("resource %s resumed", uid)), nil

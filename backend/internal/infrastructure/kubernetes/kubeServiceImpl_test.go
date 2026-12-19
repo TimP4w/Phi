@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/timp4w/phi/internal/core/kubernetes"
 
+	fakeDynamic "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -90,7 +92,7 @@ func TestKubeServiceImplGetResourceYAML(t *testing.T) {
 	unstructuredPod := newUnstructuredPod("test", "test-ns")
 	service := newTestKubeServiceImpl(unstructuredPod)
 
-	yaml, err := service.GetResourceYAML(podResource)
+	yaml, err := service.GetResourceYAML(context.Background(), podResource)
 
 	assert.NoError(t, err)
 	assert.Equal(t, expectedYaml, normalizeYAML(string(yaml)))
@@ -124,7 +126,7 @@ func TestKubeServiceImplGetResourceYAMLRedactsSecret(t *testing.T) {
 		Resource:  "secrets",
 	}
 
-	out, err := service.GetResourceYAML(secretResource)
+	out, err := service.GetResourceYAML(context.Background(), secretResource)
 
 	assert.NoError(t, err)
 	yamlStr := string(out)
@@ -145,10 +147,10 @@ func TestKubeServiceImplGetResourceYAMLResourceNotFound(t *testing.T) {
 
 	podResource := NewPod("test", "default")
 
-	_, err := service.GetResourceYAML(podResource)
+	_, err := service.GetResourceYAML(context.Background(), podResource)
 
 	assert.Error(t, err)
-	assert.Equal(t, err.Error(), "failed to get resource: pods \"test\" not found")
+	assert.ErrorIs(t, err, kubernetes.ErrNotFound)
 	assert.True(t, apierrors.IsNotFound(err))
 }
 
@@ -159,7 +161,7 @@ func TestKubeServiceImplGetResourceYAMLStripsManagedFields(t *testing.T) {
 	}
 	service := newTestKubeServiceImpl(pod)
 
-	out, err := service.GetResourceYAML(NewPod("test", "test-ns"))
+	out, err := service.GetResourceYAML(context.Background(), NewPod("test", "test-ns"))
 
 	assert.NoError(t, err)
 	assert.NotContains(t, string(out), "managedFields")
@@ -187,6 +189,20 @@ func TestScanLogLinesHandlesLinesOver64KiB(t *testing.T) {
 	}
 }
 
+func TestScanLogLinesKeepsTimestampAndCharactersAcrossChunks(t *testing.T) {
+	long := "x" + strings.Repeat("é", 1500)
+	var joined strings.Builder
+	count := 0
+	scanLogLines(context.Background(), strings.NewReader("2025-01-01T00:00:01Z "+long+"\n"), "c", func(l kubernetes.KubeLog) {
+		count++
+		assert.Equal(t, time.Date(2025, 1, 1, 0, 0, 1, 0, time.UTC), l.Timestamp)
+		assert.True(t, utf8.ValidString(l.Message))
+		joined.WriteString(l.Message)
+	})
+	assert.Greater(t, count, 1)
+	assert.Equal(t, long, joined.String())
+}
+
 func TestScanLogLinesStopsWhenContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -209,7 +225,7 @@ func TestKubeServiceImplWatchLogs(t *testing.T) {
 	podResource := NewPod(podName, namespace)
 
 	var logs []kubernetes.KubeLog
-	err := service.WatchLogs(podResource, context.Background(), func(log kubernetes.KubeLog) {
+	err := service.WatchLogs(context.Background(), podResource, func(log kubernetes.KubeLog) {
 		logs = append(logs, log)
 	})
 
@@ -226,7 +242,7 @@ func TestKubeServiceImplWatchLogsResourceNotAPod(t *testing.T) {
 	service := newTestKubeServiceImpl(unstructuredPod)
 
 	var logs []kubernetes.KubeLog
-	err := service.WatchLogs(podResource, context.Background(), func(log kubernetes.KubeLog) {
+	err := service.WatchLogs(context.Background(), podResource, func(log kubernetes.KubeLog) {
 		logs = append(logs, log)
 	})
 
@@ -398,7 +414,7 @@ func TestGetEventsErrorReturnsEmptyList(t *testing.T) {
 		return true, nil, errors.New("some error")
 	})
 
-	events, err := svc.GetEvents()
+	events, err := svc.GetEvents(context.Background())
 	assert.Error(t, err)
 	assert.Empty(t, events)
 }
@@ -429,7 +445,7 @@ func TestGetEventsEventsExistReturnsMapped(t *testing.T) {
 	_, err := fakeClientset.CoreV1().Events("bar").Create(context.Background(), fakeKubeEvent, metav1.CreateOptions{})
 	assert.NoError(t, err)
 
-	events, err := svc.GetEvents()
+	events, err := svc.GetEvents(context.Background())
 
 	assert.NoError(t, err)
 	if assert.Len(t, events, 1) {
@@ -524,4 +540,27 @@ func TestWatchEventsDeliversExistingAndNewEvents(t *testing.T) {
 	// A second call must not start a duplicate informer.
 	service.WatchEvents(func(e *kubernetes.Event) { t.Errorf("unexpected duplicate delivery: %s", e.Name) })
 	time.Sleep(100 * time.Millisecond)
+}
+
+func TestWatchResources_ForbiddenTypeDoesNotBlockStartup(t *testing.T) {
+	service := newTestKubeServiceImpl()
+	service.dynamicClient.(*fakeDynamic.FakeDynamicClient).PrependReactor("list", "configmaps",
+		func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", nil)
+		})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		service.WatchResources(
+			[]kubernetes.ApiResource{{Version: "v1", Name: "configmaps", Kind: "ConfigMap"}},
+			func(kubernetes.Resource) {}, func(_, _ kubernetes.Resource) {}, func(kubernetes.Resource) {},
+		)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("startup is waiting for a resource type Phi may not list")
+	}
 }

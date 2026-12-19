@@ -12,6 +12,7 @@ import (
 	gorillaws "github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/timp4w/phi/internal/config"
 	"github.com/timp4w/phi/internal/core/realtime"
 )
 
@@ -26,7 +27,7 @@ func dialWS(t *testing.T, srv *httptest.Server) *gorillaws.Conn {
 
 func newTestServer(t *testing.T) (*WebSocketManagerImpl, *httptest.Server) {
 	t.Helper()
-	wm := NewWebSocketManager().(*WebSocketManagerImpl)
+	wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wm.Upgrade(w, r) //nolint:errcheck
 	}))
@@ -53,22 +54,22 @@ func TestWebSocket_Upgrade_SendsConnectedMessage(t *testing.T) {
 }
 
 func TestWebSocket_Broadcast_NoClients(t *testing.T) {
-	wm := NewWebSocketManager().(*WebSocketManagerImpl)
+	wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
 	err := wm.Broadcast(realtime.Message{Type: realtime.RESOURCE_SYNC, Message: "hello"})
 	assert.NoError(t, err)
 }
 
 func TestWebSocket_SendMessage_ClientNotFound(t *testing.T) {
-	wm := NewWebSocketManager().(*WebSocketManagerImpl)
+	wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
 	err := wm.SendMessage(realtime.Message{Type: realtime.RESOURCE_SYNC}, "nonexistent-id")
 	assert.ErrorContains(t, err, "not found")
 }
 
 func TestWebSocket_SendMessage_ConcurrentRemovalDoesNotPanic(t *testing.T) {
 	for range 1000 {
-		wm := NewWebSocketManager().(*WebSocketManagerImpl)
+		wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
 		clientID := "client"
-		wm.clientWriteChans[clientID] = make(chan []byte, 1)
+		wm.clientWriteChans[clientID] = make(chan [][]byte, 1)
 
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -114,7 +115,7 @@ func TestWebSocket_AddConnectionListener_CalledOnDisconnect(t *testing.T) {
 }
 
 func TestWebSocket_RemoveConnectionListener(t *testing.T) {
-	wm := NewWebSocketManager().(*WebSocketManagerImpl)
+	wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
 	wm.AddConnectionListener(realtime.Listener{ID: "l1", OnClose: func(string) {}})
 	assert.Len(t, wm.connectionListeners, 1)
 
@@ -193,4 +194,51 @@ func TestWebSocket_Broadcast_ReachesClient(t *testing.T) {
 
 	msg := readMsg(t, conn)
 	assert.Equal(t, realtime.RESOURCE_PATCH, msg.Type)
+}
+
+func TestWebSocket_CheckOrigin(t *testing.T) {
+	tests := []struct {
+		name, allowed, origin string
+		want                  bool
+	}{
+		{"no origin header", "", "", true},
+		{"same host", "", "http://phi.example", true},
+		{"foreign origin", "", "http://evil.example", false},
+		{"configured origin", "http://localhost:5173", "http://localhost:5173", true},
+		{"foreign origin with one configured", "http://localhost:5173", "http://evil.example", false},
+		{"wildcard", "*", "http://evil.example", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "http://phi.example/ws", nil)
+			if tt.origin != "" {
+				r.Header.Set("Origin", tt.origin)
+			}
+			assert.Equal(t, tt.want, checkOrigin(tt.allowed)(r))
+		})
+	}
+}
+
+func TestWebSocket_BroadcastDuringConnectArrivesAfterInitialState(t *testing.T) {
+	wm, srv := newTestServer(t)
+	wm.AddConnectionListener(realtime.Listener{
+		ID: "sync",
+		OnConnect: func(id string) {
+			require.NoError(t, wm.Broadcast(realtime.Message{Type: realtime.RESOURCE_PATCH, Message: "newer"}))
+			require.NoError(t, wm.SendMessage(realtime.Message{Type: realtime.RESOURCE_SYNC, Message: "older"}, id))
+		},
+	})
+
+	conn := dialWS(t, srv)
+
+	assert.Equal(t, realtime.CONNECTED, readMsg(t, conn).Type)
+	assert.Equal(t, realtime.RESOURCE_SYNC, readMsg(t, conn).Type)
+	assert.Equal(t, realtime.RESOURCE_PATCH, readMsg(t, conn).Type)
+}
+
+func TestWebSocket_AddConnectionListener_RejectsDisconnectedClient(t *testing.T) {
+	wm := NewWebSocketManager(config.Config{}).(*WebSocketManagerImpl)
+
+	assert.False(t, wm.AddConnectionListener(realtime.Listener{ID: "l1", ClientID: "gone"}))
+	assert.Empty(t, wm.connectionListeners)
 }

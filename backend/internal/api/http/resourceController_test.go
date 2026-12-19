@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stretchr/testify/mock"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,8 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	kube "github.com/timp4w/phi/internal/core/kubernetes"
 	kubernetesusecases "github.com/timp4w/phi/internal/core/kubernetes/usecases"
@@ -54,7 +53,7 @@ func doRequest(rc *ResourceController, method, target string) *httptest.Response
 
 func TestGetDescribe_Success(t *testing.T) {
 	rc, yaml, _, _, _, _, _ := newResourceController(t)
-	yaml.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "abc"}).
+	yaml.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "abc"}).
 		Return([]byte("kind: Pod\n"), nil)
 
 	rec := doRequest(rc, http.MethodGet, "/api/resource/abc/describe")
@@ -66,7 +65,7 @@ func TestGetDescribe_Success(t *testing.T) {
 
 func TestGetDescribe_NotFoundMapsTo404(t *testing.T) {
 	rc, yaml, _, _, _, _, _ := newResourceController(t)
-	yaml.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "missing"}).
+	yaml.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "missing"}).
 		Return([]byte(nil), kube.ErrNotFound)
 
 	rec := doRequest(rc, http.MethodGet, "/api/resource/missing/describe")
@@ -77,12 +76,12 @@ func TestGetDescribe_NotFoundMapsTo404(t *testing.T) {
 // deletedFromCluster mimics a use case wrapping the API server's 404 for an
 // object that vanished after the store lookup.
 func deletedFromCluster() error {
-	return fmt.Errorf("failed: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "x"))
+	return fmt.Errorf("failed: %w", kube.ErrNotFound)
 }
 
 func TestGetDescribe_APINotFoundMapsTo404(t *testing.T) {
 	rc, yaml, _, _, _, _, _ := newResourceController(t)
-	yaml.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "gone"}).
+	yaml.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "gone"}).
 		Return([]byte(nil), deletedFromCluster())
 
 	rec := doRequest(rc, http.MethodGet, "/api/resource/gone/describe")
@@ -92,7 +91,7 @@ func TestGetDescribe_APINotFoundMapsTo404(t *testing.T) {
 
 func TestPatchReconcile_APINotFoundMapsTo404(t *testing.T) {
 	rc, _, reconcile, _, _, _, _ := newResourceController(t)
-	reconcile.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "gone"}).
+	reconcile.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "gone"}).
 		Return(struct{}{}, deletedFromCluster())
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/gone/reconcile")
@@ -102,7 +101,7 @@ func TestPatchReconcile_APINotFoundMapsTo404(t *testing.T) {
 
 func TestGetDescribe_GenericErrorMapsTo500(t *testing.T) {
 	rc, yaml, _, _, _, _, _ := newResourceController(t)
-	yaml.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "boom"}).
+	yaml.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "boom"}).
 		Return([]byte(nil), errors.New("kube exploded"))
 
 	rec := doRequest(rc, http.MethodGet, "/api/resource/boom/describe")
@@ -112,7 +111,7 @@ func TestGetDescribe_GenericErrorMapsTo500(t *testing.T) {
 
 func TestPatchReconcile_Success(t *testing.T) {
 	rc, _, reconcile, _, _, _, _ := newResourceController(t)
-	reconcile.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "abc"}).
+	reconcile.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "abc"}).
 		Return(struct{}{}, nil)
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/abc/reconcile")
@@ -123,7 +122,7 @@ func TestPatchReconcile_Success(t *testing.T) {
 
 func TestPatchReconcile_NotFound(t *testing.T) {
 	rc, _, reconcile, _, _, _, _ := newResourceController(t)
-	reconcile.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "x"}).
+	reconcile.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "x"}).
 		Return(struct{}{}, kube.ErrNotFound)
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/x/reconcile")
@@ -133,7 +132,7 @@ func TestPatchReconcile_NotFound(t *testing.T) {
 
 func TestPatchSuspend_Success(t *testing.T) {
 	rc, _, _, suspend, _, _, _ := newResourceController(t)
-	suspend.On("Execute", kubernetesusecases.SuspendUseCaseInput{UID: "abc"}).
+	suspend.On("Execute", mock.Anything, kubernetesusecases.SuspendUseCaseInput{UID: "abc"}).
 		Return(struct{}{}, nil)
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/abc/suspend")
@@ -143,7 +142,7 @@ func TestPatchSuspend_Success(t *testing.T) {
 
 func TestPatchSuspend_GenericError(t *testing.T) {
 	rc, _, _, suspend, _, _, _ := newResourceController(t)
-	suspend.On("Execute", kubernetesusecases.SuspendUseCaseInput{UID: "abc"}).
+	suspend.On("Execute", mock.Anything, kubernetesusecases.SuspendUseCaseInput{UID: "abc"}).
 		Return(struct{}{}, errors.New("nope"))
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/abc/suspend")
@@ -153,7 +152,7 @@ func TestPatchSuspend_GenericError(t *testing.T) {
 
 func TestPatchResume_Success(t *testing.T) {
 	rc, _, _, _, resume, _, _ := newResourceController(t)
-	resume.On("Execute", kubernetesusecases.ResumeUseCaseInput{UID: "abc"}).
+	resume.On("Execute", mock.Anything, kubernetesusecases.ResumeUseCaseInput{UID: "abc"}).
 		Return(struct{}{}, nil)
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/abc/resume")
@@ -163,7 +162,7 @@ func TestPatchResume_Success(t *testing.T) {
 
 func TestPatchResume_NotFound(t *testing.T) {
 	rc, _, _, _, resume, _, _ := newResourceController(t)
-	resume.On("Execute", kubernetesusecases.ResumeUseCaseInput{UID: "abc"}).
+	resume.On("Execute", mock.Anything, kubernetesusecases.ResumeUseCaseInput{UID: "abc"}).
 		Return(struct{}{}, kube.ErrNotFound)
 
 	rec := doRequest(rc, http.MethodPatch, "/api/resource/abc/resume")
@@ -174,7 +173,7 @@ func TestPatchResume_NotFound(t *testing.T) {
 func TestGetEvents_Success(t *testing.T) {
 	rc, _, _, _, _, events, _ := newResourceController(t)
 	want := []kube.Event{{UID: "e1", Kind: "Pod", Name: "p", Reason: "Started"}}
-	events.On("Execute", kubernetesusecases.GetEventsInput{}).Return(want, nil)
+	events.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return(want, nil)
 
 	rec := doRequest(rc, http.MethodGet, "/api/events")
 
@@ -186,7 +185,7 @@ func TestGetEvents_Success(t *testing.T) {
 
 func TestGetEvents_Error(t *testing.T) {
 	rc, _, _, _, _, events, _ := newResourceController(t)
-	events.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), errors.New("boom"))
+	events.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), errors.New("boom"))
 
 	rec := doRequest(rc, http.MethodGet, "/api/events")
 
@@ -196,7 +195,7 @@ func TestGetEvents_Error(t *testing.T) {
 func TestGetTrivyFindings_Success(t *testing.T) {
 	rc, _, _, _, _, _, trivy := newResourceController(t)
 	want := kubernetesusecases.TrivyFindings{}
-	trivy.On("Execute", kubernetesusecases.GetTrivyFindingsInput{ResourceUid: "r1"}).Return(want, nil)
+	trivy.On("Execute", mock.Anything, kubernetesusecases.GetTrivyFindingsInput{ResourceUid: "r1"}).Return(want, nil)
 
 	rec := doRequest(rc, http.MethodGet, "/api/trivy/findings/r1")
 
@@ -206,7 +205,7 @@ func TestGetTrivyFindings_Success(t *testing.T) {
 
 func TestGetTrivyFindings_NotFound(t *testing.T) {
 	rc, _, _, _, _, _, trivy := newResourceController(t)
-	trivy.On("Execute", kubernetesusecases.GetTrivyFindingsInput{ResourceUid: "r1"}).
+	trivy.On("Execute", mock.Anything, kubernetesusecases.GetTrivyFindingsInput{ResourceUid: "r1"}).
 		Return(kubernetesusecases.TrivyFindings{}, kube.ErrNotFound)
 
 	rec := doRequest(rc, http.MethodGet, "/api/trivy/findings/r1")

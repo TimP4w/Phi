@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestWatchEventsUseCase_Execute_CallsWatchEvents(t *testing.T) {
 
 	kubeSvc.On("WatchEvents", mock.Anything).Return()
 
-	_, err := uc.Execute(WatchEventsInput{})
+	_, err := uc.Execute(context.Background(), WatchEventsInput{})
 	assert.NoError(t, err)
 	kubeSvc.AssertCalled(t, "WatchEvents", mock.Anything)
 }

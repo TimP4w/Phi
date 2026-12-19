@@ -1,6 +1,8 @@
 package kubernetesusecases
 
 import (
+	"context"
+	"github.com/stretchr/testify/mock"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,10 +33,10 @@ func TestGetTrivyFindingsUseCase_ParsesVulnerabilities(t *testing.T) {
 
 	res := &kube.Resource{UID: "report-uid", TrivyMetadata: &kube.TrivyMetadata{ReportType: "vulnerability", TargetName: "myapp"}}
 	store.On("GetResourceByUID", "report-uid").Return(res)
-	kubeSvc.On("GetResourceYAML", *res).Return([]byte(vulnReportYAML), nil)
+	kubeSvc.On("GetResourceYAML", mock.Anything, *res).Return([]byte(vulnReportYAML), nil)
 
 	uc := NewGetTrivyFindingsUseCase(kubeSvc, store)
-	out, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "report-uid"})
+	out, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "report-uid"})
 
 	require.NoError(t, err)
 	assert.Equal(t, "vulnerability", out.ReportType)
@@ -50,12 +52,12 @@ func TestGetTrivyFindingsUseCase_CachesUnchangedReport(t *testing.T) {
 	res := &kube.Resource{UID: "report-uid", TrivyMetadata: &kube.TrivyMetadata{ReportType: "vulnerability", Critical: 1}}
 	store.On("GetResourceByUID", "report-uid").Return(res)
 	// Once: a second fetch would fail the test — the cache must serve the repeat.
-	kubeSvc.On("GetResourceYAML", *res).Return([]byte(vulnReportYAML), nil).Once()
+	kubeSvc.On("GetResourceYAML", mock.Anything, *res).Return([]byte(vulnReportYAML), nil).Once()
 
 	uc := NewGetTrivyFindingsUseCase(kubeSvc, store)
-	first, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "report-uid"})
+	first, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "report-uid"})
 	require.NoError(t, err)
-	second, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "report-uid"})
+	second, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "report-uid"})
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
 	kubeSvc.AssertNumberOfCalls(t, "GetResourceYAML", 1)
@@ -71,13 +73,13 @@ func TestGetTrivyFindingsUseCase_RefetchesWhenReportChanges(t *testing.T) {
 	v2 := &kube.Resource{UID: "report-uid", TrivyMetadata: &kube.TrivyMetadata{ReportType: "vulnerability", Critical: 2}}
 	store.On("GetResourceByUID", "report-uid").Return(v1).Once()
 	store.On("GetResourceByUID", "report-uid").Return(v2).Once()
-	kubeSvc.On("GetResourceYAML", *v1).Return([]byte(vulnReportYAML), nil).Once()
-	kubeSvc.On("GetResourceYAML", *v2).Return([]byte(vulnReportYAML), nil).Once()
+	kubeSvc.On("GetResourceYAML", mock.Anything, *v1).Return([]byte(vulnReportYAML), nil).Once()
+	kubeSvc.On("GetResourceYAML", mock.Anything, *v2).Return([]byte(vulnReportYAML), nil).Once()
 
 	uc := NewGetTrivyFindingsUseCase(kubeSvc, store)
-	_, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "report-uid"})
+	_, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "report-uid"})
 	require.NoError(t, err)
-	_, err = uc.Execute(GetTrivyFindingsInput{ResourceUid: "report-uid"})
+	_, err = uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "report-uid"})
 	require.NoError(t, err)
 	kubeSvc.AssertNumberOfCalls(t, "GetResourceYAML", 2)
 }
@@ -89,7 +91,7 @@ func TestGetTrivyFindingsUseCase_NotFound(t *testing.T) {
 	store.On("GetResourceByUID", "missing").Return((*kube.Resource)(nil))
 
 	uc := NewGetTrivyFindingsUseCase(kubeSvc, store)
-	_, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "missing"})
+	_, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "missing"})
 
 	assert.ErrorIs(t, err, kube.ErrNotFound)
 	kubeSvc.AssertNotCalled(t, "GetResourceYAML")
@@ -103,7 +105,7 @@ func TestGetTrivyFindingsUseCase_NotATrivyReport(t *testing.T) {
 	store.On("GetResourceByUID", "pod-uid").Return(res)
 
 	uc := NewGetTrivyFindingsUseCase(kubeSvc, store)
-	_, err := uc.Execute(GetTrivyFindingsInput{ResourceUid: "pod-uid"})
+	_, err := uc.Execute(context.Background(), GetTrivyFindingsInput{ResourceUid: "pod-uid"})
 
 	assert.ErrorIs(t, err, kube.ErrNotFound)
 	kubeSvc.AssertNotCalled(t, "GetResourceYAML")

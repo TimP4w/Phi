@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"github.com/stretchr/testify/mock"
 	"testing"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -85,7 +86,7 @@ func TestGetResource_Success(t *testing.T) {
 	}
 	store.On("GetResourceByUID", "ks-uid").Return(res)
 	store.On("GetEventsByResourceUID", "ks-uid").Return([]kube.Event(nil))
-	yamlUC.On("Execute", kubernetesusecases.GetResourceYAMLInput{ResourceUid: "ks-uid"}).
+	yamlUC.On("Execute", mock.Anything, kubernetesusecases.GetResourceYAMLInput{ResourceUid: "ks-uid"}).
 		Return([]byte("apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\n"), nil)
 
 	tools := &mcpTools{store: store, getResourceYAML: yamlUC}
@@ -250,7 +251,7 @@ func TestDiagnoseResource_NotFound(t *testing.T) {
 
 func TestGetEvents_NoFilter(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
 		{Reason: "ReconcileFailed", Message: "failed", Namespace: "default", Name: "my-app"},
 		{Reason: "Pulled", Message: "image pulled", Namespace: "default", Name: "other"},
 	}, nil)
@@ -268,7 +269,7 @@ func TestGetEvents_NoFilter(t *testing.T) {
 
 func TestGetEvents_NamespaceFilter(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event{
 		{Reason: "ReconcileFailed", Message: "failed", Namespace: "default", Name: "my-app"},
 		{Reason: "Pulled", Message: "image pulled", Namespace: "infra", Name: "other"},
 	}, nil)
@@ -286,7 +287,7 @@ func TestGetEvents_NamespaceFilter(t *testing.T) {
 
 func TestGetEvents_ServiceError(t *testing.T) {
 	eventsUC := mocks.NewUseCase[kubernetesusecases.GetEventsInput, []kube.Event](t)
-	eventsUC.On("Execute", kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), fmt.Errorf("k8s unavailable"))
+	eventsUC.On("Execute", mock.Anything, kubernetesusecases.GetEventsInput{}).Return([]kube.Event(nil), fmt.Errorf("k8s unavailable"))
 
 	tools := &mcpTools{getEventsUC: eventsUC}
 	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Arguments: map[string]interface{}{}}}
@@ -298,7 +299,7 @@ func TestGetEvents_ServiceError(t *testing.T) {
 
 func TestReconcileResource_Success(t *testing.T) {
 	reconcileUC := mocks.NewUseCase[kubernetesusecases.ReconcileInput, struct{}](t)
-	reconcileUC.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "ks-uid"}).
+	reconcileUC.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{reconcileUC: reconcileUC}
@@ -312,7 +313,7 @@ func TestReconcileResource_Success(t *testing.T) {
 
 func TestReconcileResource_NotFound(t *testing.T) {
 	reconcileUC := mocks.NewUseCase[kubernetesusecases.ReconcileInput, struct{}](t)
-	reconcileUC.On("Execute", kubernetesusecases.ReconcileInput{ResourceUid: "missing"}).
+	reconcileUC.On("Execute", mock.Anything, kubernetesusecases.ReconcileInput{ResourceUid: "missing"}).
 		Return(struct{}{}, fmt.Errorf("resource with uid missing not found"))
 
 	tools := &mcpTools{reconcileUC: reconcileUC}
@@ -334,7 +335,7 @@ func TestReconcileResource_MissingUID(t *testing.T) {
 
 func TestSuspendResource_Success(t *testing.T) {
 	suspendUC := mocks.NewUseCase[kubernetesusecases.SuspendUseCaseInput, struct{}](t)
-	suspendUC.On("Execute", kubernetesusecases.SuspendUseCaseInput{UID: "ks-uid"}).
+	suspendUC.On("Execute", mock.Anything, kubernetesusecases.SuspendUseCaseInput{UID: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{suspendUC: suspendUC}
@@ -357,7 +358,7 @@ func TestSuspendResource_MissingUID(t *testing.T) {
 
 func TestResumeResource_Success(t *testing.T) {
 	resumeUC := mocks.NewUseCase[kubernetesusecases.ResumeUseCaseInput, struct{}](t)
-	resumeUC.On("Execute", kubernetesusecases.ResumeUseCaseInput{UID: "ks-uid"}).
+	resumeUC.On("Execute", mock.Anything, kubernetesusecases.ResumeUseCaseInput{UID: "ks-uid"}).
 		Return(struct{}{}, nil)
 
 	tools := &mcpTools{resumeUC: resumeUC}

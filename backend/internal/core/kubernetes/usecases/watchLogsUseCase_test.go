@@ -31,7 +31,7 @@ func TestWatchLogsUseCase_ResourceNotFound(t *testing.T) {
 
 	store.On("GetResourceByUID", "missing").Return((*kube.Resource)(nil))
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "missing"})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "missing"})
 
 	assert.ErrorIs(t, err, kube.ErrNotFound)
 	rtSvc.AssertNotCalled(t, "AddConnectionListener")
@@ -44,10 +44,10 @@ func TestWatchLogsUseCase_WatchErrorIsLogged(t *testing.T) {
 
 	pod := &kube.Resource{UID: "pod-uid", Kind: "Pod", Name: "my-pod", Namespace: "default"}
 	store.On("GetResourceByUID", "pod-uid").Return(pod)
-	rtSvc.On("AddConnectionListener", mock.Anything).Return()
-	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).Return(errors.New("stream closed"))
+	rtSvc.On("AddConnectionListener", mock.Anything).Return(true)
+	kubeSvc.On("WatchLogs", mock.Anything, *pod, mock.Anything).Return(errors.New("stream closed"))
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool { return logs.Len() == 1 }, time.Second, 10*time.Millisecond)
@@ -65,7 +65,7 @@ func TestWatchLogsUseCase_NotAPod(t *testing.T) {
 	res := &kube.Resource{UID: "deploy-uid", Kind: "Deployment"}
 	store.On("GetResourceByUID", "deploy-uid").Return(res)
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "deploy-uid"})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "deploy-uid"})
 
 	assert.ErrorContains(t, err, "not a pod")
 	rtSvc.AssertNotCalled(t, "AddConnectionListener")
@@ -76,18 +76,18 @@ func TestWatchLogsUseCase_Success(t *testing.T) {
 
 	pod := &kube.Resource{UID: "pod-uid", Kind: "Pod", Name: "my-pod", Namespace: "default"}
 	store.On("GetResourceByUID", "pod-uid").Return(pod)
-	rtSvc.On("AddConnectionListener", mock.Anything).Return()
+	rtSvc.On("AddConnectionListener", mock.Anything).Return(true)
 
 	started := make(chan struct{})
-	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).
+	kubeSvc.On("WatchLogs", mock.Anything, *pod, mock.Anything).
 		Run(func(args mock.Arguments) {
 			close(started)
-			ctx := args.Get(1).(context.Context)
+			ctx := args.Get(0).(context.Context)
 			<-ctx.Done()
 		}).
 		Return(nil)
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
 	require.NoError(t, err)
 
 	select {
@@ -102,32 +102,32 @@ func TestWatchLogsUseCase_CancelsPreviousSubscription(t *testing.T) {
 
 	pod := &kube.Resource{UID: "pod-uid", Kind: "Pod", Name: "my-pod", Namespace: "default"}
 	store.On("GetResourceByUID", "pod-uid").Return(pod)
-	rtSvc.On("AddConnectionListener", mock.Anything).Return()
+	rtSvc.On("AddConnectionListener", mock.Anything).Return(true)
 
 	firstStarted := make(chan struct{})
 	firstCancelled := make(chan struct{})
 	secondStarted := make(chan struct{})
 
-	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).
+	kubeSvc.On("WatchLogs", mock.Anything, *pod, mock.Anything).
 		Once().
 		Run(func(args mock.Arguments) {
 			close(firstStarted)
-			ctx := args.Get(1).(context.Context)
+			ctx := args.Get(0).(context.Context)
 			<-ctx.Done()
 			close(firstCancelled)
 		}).
 		Return(nil)
 
-	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).
+	kubeSvc.On("WatchLogs", mock.Anything, *pod, mock.Anything).
 		Once().
 		Run(func(args mock.Arguments) {
 			close(secondStarted)
-			ctx := args.Get(1).(context.Context)
+			ctx := args.Get(0).(context.Context)
 			<-ctx.Done()
 		}).
 		Return(nil)
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
 	require.NoError(t, err)
 
 	// Ensure first goroutine is running before triggering second Execute
@@ -137,7 +137,7 @@ func TestWatchLogsUseCase_CancelsPreviousSubscription(t *testing.T) {
 		t.Fatal("first subscription did not start")
 	}
 
-	_, err = uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+	_, err = uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
 	require.NoError(t, err)
 
 	select {
@@ -179,14 +179,14 @@ func TestWatchLogsUseCase_OnCloseRemovesListener(t *testing.T) {
 	started := make(chan struct{})
 	rtSvc.On("AddConnectionListener", mock.Anything).Run(func(args mock.Arguments) {
 		listener = args.Get(0).(realtime.Listener)
-	}).Return()
+	}).Return(true)
 	rtSvc.On("RemoveConnectionListener", "c1").Return()
-	kubeSvc.On("WatchLogs", *pod, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	kubeSvc.On("WatchLogs", mock.Anything, *pod, mock.Anything).Run(func(args mock.Arguments) {
 		close(started)
-		<-args.Get(1).(context.Context).Done()
+		<-args.Get(0).(context.Context).Done()
 	}).Return(nil)
 
-	_, err := uc.Execute(WatchLogsUseCaseInput{ClientID: "c1", ResourceID: pod.UID})
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: pod.UID})
 	require.NoError(t, err)
 	require.NotNil(t, listener.OnClose)
 	select {
@@ -201,4 +201,30 @@ func TestWatchLogsUseCase_OnCloseRemovesListener(t *testing.T) {
 	_, exists := uc.watchers["c1"]
 	uc.mu.Unlock()
 	assert.False(t, exists)
+}
+
+func TestWatchLogsUseCase_StopCancelsStream(t *testing.T) {
+	uc, _, _, rtSvc := makeWatchLogsUseCase(t)
+	rtSvc.On("RemoveConnectionListener", "c1").Return()
+	ctx, cancel := context.WithCancel(context.Background())
+	uc.watchers["c1"] = cancel
+
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", Stop: true})
+
+	require.NoError(t, err)
+	assert.ErrorIs(t, ctx.Err(), context.Canceled)
+	assert.Empty(t, uc.watchers)
+}
+
+func TestWatchLogsUseCase_ClientGoneBeforeSubscribing(t *testing.T) {
+	uc, kubeSvc, store, rtSvc := makeWatchLogsUseCase(t)
+	store.On("GetResourceByUID", "pod-uid").Return(&kube.Resource{UID: "pod-uid", Kind: "Pod"})
+	rtSvc.On("AddConnectionListener", mock.Anything).Return(false)
+	rtSvc.On("RemoveConnectionListener", "c1").Return()
+
+	_, err := uc.Execute(context.Background(), WatchLogsUseCaseInput{ClientID: "c1", ResourceID: "pod-uid"})
+
+	require.NoError(t, err)
+	assert.Empty(t, uc.watchers)
+	kubeSvc.AssertNotCalled(t, "WatchLogs", mock.Anything, mock.Anything, mock.Anything)
 }

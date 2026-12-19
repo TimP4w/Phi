@@ -43,7 +43,7 @@ func keyOf(labels map[string]string) metrics.PodKey {
 }
 
 func (s *metricsService) GetResourceMetrics(ctx context.Context, uid string, rng string) (metrics.ResourceMetrics, error) {
-	pods, err := metrics.CollectPods(s.store, uid)
+	pods, err := metrics.NewDescendantFinder(s.store).Pods(uid)
 	if err != nil {
 		return metrics.ResourceMetrics{}, err
 	}
@@ -202,10 +202,11 @@ func (s *metricsService) instantByPod(ctx context.Context, query string, ts time
 }
 
 func (s *metricsService) GetCurrentUsage(ctx context.Context, uids []string) (map[string]metrics.CurrentUsage, error) {
+	finder := metrics.NewDescendantFinder(s.store)
 	podsByUID := map[string][]kube.Resource{}
 	allPods := map[string]kube.Resource{}
 	for _, uid := range uids {
-		pods, err := metrics.CollectPods(s.store, uid)
+		pods, err := finder.Pods(uid)
 		if err != nil {
 			continue // unknown or podless resources are simply omitted
 		}
@@ -299,10 +300,11 @@ type pvcKey struct {
 // Used/Measured come from Prometheus and are zero when no claim reported a
 // sample. A UID with no descendant PVCs is omitted from the result.
 func (s *metricsService) GetStorageUsage(ctx context.Context, uids []string) (map[string]metrics.StorageUsage, error) {
+	finder := metrics.NewDescendantFinder(s.store)
 	pvcsByUID := map[string][]kube.Resource{}
 	union := map[pvcKey]kube.Resource{}
 	for _, uid := range uids {
-		pvcs := metrics.CollectPVCs(s.store, uid)
+		pvcs := finder.PVCs(uid)
 		if len(pvcs) == 0 {
 			continue
 		}

@@ -94,8 +94,8 @@ func (_c *KubeService_DiscoverApis_Call) RunAndReturn(run func() ([]kubernetes.A
 }
 
 // GetEvents provides a mock function for the type KubeService
-func (_mock *KubeService) GetEvents() ([]kubernetes.Event, error) {
-	ret := _mock.Called()
+func (_mock *KubeService) GetEvents(ctx context.Context) ([]kubernetes.Event, error) {
+	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetEvents")
@@ -103,18 +103,18 @@ func (_mock *KubeService) GetEvents() ([]kubernetes.Event, error) {
 
 	var r0 []kubernetes.Event
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func() ([]kubernetes.Event, error)); ok {
-		return returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]kubernetes.Event, error)); ok {
+		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func() []kubernetes.Event); ok {
-		r0 = returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(context.Context) []kubernetes.Event); ok {
+		r0 = returnFunc(ctx)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]kubernetes.Event)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func() error); ok {
-		r1 = returnFunc()
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -127,13 +127,20 @@ type KubeService_GetEvents_Call struct {
 }
 
 // GetEvents is a helper method to define mock.On call
-func (_e *KubeService_Expecter) GetEvents() *KubeService_GetEvents_Call {
-	return &KubeService_GetEvents_Call{Call: _e.mock.On("GetEvents")}
+//   - ctx context.Context
+func (_e *KubeService_Expecter) GetEvents(ctx interface{}) *KubeService_GetEvents_Call {
+	return &KubeService_GetEvents_Call{Call: _e.mock.On("GetEvents", ctx)}
 }
 
-func (_c *KubeService_GetEvents_Call) Run(run func()) *KubeService_GetEvents_Call {
+func (_c *KubeService_GetEvents_Call) Run(run func(ctx context.Context)) *KubeService_GetEvents_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run()
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
 	})
 	return _c
 }
@@ -143,14 +150,14 @@ func (_c *KubeService_GetEvents_Call) Return(events []kubernetes.Event, err erro
 	return _c
 }
 
-func (_c *KubeService_GetEvents_Call) RunAndReturn(run func() ([]kubernetes.Event, error)) *KubeService_GetEvents_Call {
+func (_c *KubeService_GetEvents_Call) RunAndReturn(run func(ctx context.Context) ([]kubernetes.Event, error)) *KubeService_GetEvents_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetResourceYAML provides a mock function for the type KubeService
-func (_mock *KubeService) GetResourceYAML(resource kubernetes.Resource) ([]byte, error) {
-	ret := _mock.Called(resource)
+func (_mock *KubeService) GetResourceYAML(ctx context.Context, resource kubernetes.Resource) ([]byte, error) {
+	ret := _mock.Called(ctx, resource)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetResourceYAML")
@@ -158,18 +165,18 @@ func (_mock *KubeService) GetResourceYAML(resource kubernetes.Resource) ([]byte,
 
 	var r0 []byte
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) ([]byte, error)); ok {
-		return returnFunc(resource)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) ([]byte, error)); ok {
+		return returnFunc(ctx, resource)
 	}
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) []byte); ok {
-		r0 = returnFunc(resource)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) []byte); ok {
+		r0 = returnFunc(ctx, resource)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]byte)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(kubernetes.Resource) error); ok {
-		r1 = returnFunc(resource)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kubernetes.Resource) error); ok {
+		r1 = returnFunc(ctx, resource)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -182,19 +189,25 @@ type KubeService_GetResourceYAML_Call struct {
 }
 
 // GetResourceYAML is a helper method to define mock.On call
+//   - ctx context.Context
 //   - resource kubernetes.Resource
-func (_e *KubeService_Expecter) GetResourceYAML(resource interface{}) *KubeService_GetResourceYAML_Call {
-	return &KubeService_GetResourceYAML_Call{Call: _e.mock.On("GetResourceYAML", resource)}
+func (_e *KubeService_Expecter) GetResourceYAML(ctx interface{}, resource interface{}) *KubeService_GetResourceYAML_Call {
+	return &KubeService_GetResourceYAML_Call{Call: _e.mock.On("GetResourceYAML", ctx, resource)}
 }
 
-func (_c *KubeService_GetResourceYAML_Call) Run(run func(resource kubernetes.Resource)) *KubeService_GetResourceYAML_Call {
+func (_c *KubeService_GetResourceYAML_Call) Run(run func(ctx context.Context, resource kubernetes.Resource)) *KubeService_GetResourceYAML_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.Resource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.Resource)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 kubernetes.Resource
+		if args[1] != nil {
+			arg1 = args[1].(kubernetes.Resource)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -205,14 +218,14 @@ func (_c *KubeService_GetResourceYAML_Call) Return(bytes []byte, err error) *Kub
 	return _c
 }
 
-func (_c *KubeService_GetResourceYAML_Call) RunAndReturn(run func(resource kubernetes.Resource) ([]byte, error)) *KubeService_GetResourceYAML_Call {
+func (_c *KubeService_GetResourceYAML_Call) RunAndReturn(run func(ctx context.Context, resource kubernetes.Resource) ([]byte, error)) *KubeService_GetResourceYAML_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PatchResource provides a mock function for the type KubeService
-func (_mock *KubeService) PatchResource(pr kubernetes.PatchableResource) (*kubernetes.Resource, error) {
-	ret := _mock.Called(pr)
+func (_mock *KubeService) PatchResource(ctx context.Context, pr kubernetes.PatchableResource) (*kubernetes.Resource, error) {
+	ret := _mock.Called(ctx, pr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchResource")
@@ -220,18 +233,18 @@ func (_mock *KubeService) PatchResource(pr kubernetes.PatchableResource) (*kuber
 
 	var r0 *kubernetes.Resource
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.PatchableResource) (*kubernetes.Resource, error)); ok {
-		return returnFunc(pr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.PatchableResource) (*kubernetes.Resource, error)); ok {
+		return returnFunc(ctx, pr)
 	}
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.PatchableResource) *kubernetes.Resource); ok {
-		r0 = returnFunc(pr)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.PatchableResource) *kubernetes.Resource); ok {
+		r0 = returnFunc(ctx, pr)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*kubernetes.Resource)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(kubernetes.PatchableResource) error); ok {
-		r1 = returnFunc(pr)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kubernetes.PatchableResource) error); ok {
+		r1 = returnFunc(ctx, pr)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -244,19 +257,25 @@ type KubeService_PatchResource_Call struct {
 }
 
 // PatchResource is a helper method to define mock.On call
+//   - ctx context.Context
 //   - pr kubernetes.PatchableResource
-func (_e *KubeService_Expecter) PatchResource(pr interface{}) *KubeService_PatchResource_Call {
-	return &KubeService_PatchResource_Call{Call: _e.mock.On("PatchResource", pr)}
+func (_e *KubeService_Expecter) PatchResource(ctx interface{}, pr interface{}) *KubeService_PatchResource_Call {
+	return &KubeService_PatchResource_Call{Call: _e.mock.On("PatchResource", ctx, pr)}
 }
 
-func (_c *KubeService_PatchResource_Call) Run(run func(pr kubernetes.PatchableResource)) *KubeService_PatchResource_Call {
+func (_c *KubeService_PatchResource_Call) Run(run func(ctx context.Context, pr kubernetes.PatchableResource)) *KubeService_PatchResource_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.PatchableResource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.PatchableResource)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 kubernetes.PatchableResource
+		if args[1] != nil {
+			arg1 = args[1].(kubernetes.PatchableResource)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -267,7 +286,7 @@ func (_c *KubeService_PatchResource_Call) Return(resource *kubernetes.Resource, 
 	return _c
 }
 
-func (_c *KubeService_PatchResource_Call) RunAndReturn(run func(pr kubernetes.PatchableResource) (*kubernetes.Resource, error)) *KubeService_PatchResource_Call {
+func (_c *KubeService_PatchResource_Call) RunAndReturn(run func(ctx context.Context, pr kubernetes.PatchableResource) (*kubernetes.Resource, error)) *KubeService_PatchResource_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -313,16 +332,16 @@ func (_c *KubeService_WatchEvents_Call) RunAndReturn(run func(onEvent func(*kube
 }
 
 // WatchLogs provides a mock function for the type KubeService
-func (_mock *KubeService) WatchLogs(pod kubernetes.Resource, ctx context.Context, onLog func(kubernetes.KubeLog)) error {
-	ret := _mock.Called(pod, ctx, onLog)
+func (_mock *KubeService) WatchLogs(ctx context.Context, pod kubernetes.Resource, onLog func(kubernetes.KubeLog)) error {
+	ret := _mock.Called(ctx, pod, onLog)
 
 	if len(ret) == 0 {
 		panic("no return value specified for WatchLogs")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource, context.Context, func(kubernetes.KubeLog)) error); ok {
-		r0 = returnFunc(pod, ctx, onLog)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource, func(kubernetes.KubeLog)) error); ok {
+		r0 = returnFunc(ctx, pod, onLog)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -335,22 +354,22 @@ type KubeService_WatchLogs_Call struct {
 }
 
 // WatchLogs is a helper method to define mock.On call
-//   - pod kubernetes.Resource
 //   - ctx context.Context
+//   - pod kubernetes.Resource
 //   - onLog func(kubernetes.KubeLog)
-func (_e *KubeService_Expecter) WatchLogs(pod interface{}, ctx interface{}, onLog interface{}) *KubeService_WatchLogs_Call {
-	return &KubeService_WatchLogs_Call{Call: _e.mock.On("WatchLogs", pod, ctx, onLog)}
+func (_e *KubeService_Expecter) WatchLogs(ctx interface{}, pod interface{}, onLog interface{}) *KubeService_WatchLogs_Call {
+	return &KubeService_WatchLogs_Call{Call: _e.mock.On("WatchLogs", ctx, pod, onLog)}
 }
 
-func (_c *KubeService_WatchLogs_Call) Run(run func(pod kubernetes.Resource, ctx context.Context, onLog func(kubernetes.KubeLog))) *KubeService_WatchLogs_Call {
+func (_c *KubeService_WatchLogs_Call) Run(run func(ctx context.Context, pod kubernetes.Resource, onLog func(kubernetes.KubeLog))) *KubeService_WatchLogs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.Resource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.Resource)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 context.Context
+		var arg1 kubernetes.Resource
 		if args[1] != nil {
-			arg1 = args[1].(context.Context)
+			arg1 = args[1].(kubernetes.Resource)
 		}
 		var arg2 func(kubernetes.KubeLog)
 		if args[2] != nil {
@@ -370,7 +389,7 @@ func (_c *KubeService_WatchLogs_Call) Return(err error) *KubeService_WatchLogs_C
 	return _c
 }
 
-func (_c *KubeService_WatchLogs_Call) RunAndReturn(run func(pod kubernetes.Resource, ctx context.Context, onLog func(kubernetes.KubeLog)) error) *KubeService_WatchLogs_Call {
+func (_c *KubeService_WatchLogs_Call) RunAndReturn(run func(ctx context.Context, pod kubernetes.Resource, onLog func(kubernetes.KubeLog)) error) *KubeService_WatchLogs_Call {
 	_c.Call.Return(run)
 	return _c
 }

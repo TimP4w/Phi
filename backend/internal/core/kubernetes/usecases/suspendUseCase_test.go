@@ -1,7 +1,9 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"errors"
+	"github.com/stretchr/testify/mock"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,11 +20,11 @@ func TestSuspendUseCase_Success(t *testing.T) {
 
 	res := &kube.Resource{UID: "hr-uid", Kind: "HelmRelease"}
 	store.On("GetResourceByUID", "hr-uid").Return(res)
-	flux.On("Suspend", *res).Return(res, nil)
+	flux.On("Suspend", mock.Anything, *res).Return(res, nil)
 	store.On("SetSuspended", "hr-uid", true).Return(true)
 
 	uc := NewSuspendUseCase(flux, store)
-	_, err := uc.Execute(SuspendUseCaseInput{UID: "hr-uid"})
+	_, err := uc.Execute(context.Background(), SuspendUseCaseInput{UID: "hr-uid"})
 
 	require.NoError(t, err)
 	store.AssertCalled(t, "SetSuspended", "hr-uid", true)
@@ -35,7 +37,7 @@ func TestSuspendUseCase_ResourceNotFound(t *testing.T) {
 	store.On("GetResourceByUID", "missing").Return((*kube.Resource)(nil))
 
 	uc := NewSuspendUseCase(flux, store)
-	_, err := uc.Execute(SuspendUseCaseInput{UID: "missing"})
+	_, err := uc.Execute(context.Background(), SuspendUseCaseInput{UID: "missing"})
 
 	assert.ErrorContains(t, err, "not found")
 	flux.AssertNotCalled(t, "Suspend")
@@ -47,10 +49,10 @@ func TestSuspendUseCase_SuspendFailed(t *testing.T) {
 
 	res := &kube.Resource{UID: "hr-uid", Kind: "HelmRelease"}
 	store.On("GetResourceByUID", "hr-uid").Return(res)
-	flux.On("Suspend", *res).Return((*kube.Resource)(nil), errors.New("conflict"))
+	flux.On("Suspend", mock.Anything, *res).Return((*kube.Resource)(nil), errors.New("conflict"))
 
 	uc := NewSuspendUseCase(flux, store)
-	_, err := uc.Execute(SuspendUseCaseInput{UID: "hr-uid"})
+	_, err := uc.Execute(context.Background(), SuspendUseCaseInput{UID: "hr-uid"})
 
 	assert.ErrorContains(t, err, "failed to suspend")
 }
@@ -62,10 +64,10 @@ func TestSuspendUseCase_WrapsFluxErrorForUnwrapping(t *testing.T) {
 	res := &kube.Resource{UID: "ks-uid", Kind: "Kustomization"}
 	store.On("GetResourceByUID", "ks-uid").Return(res)
 	apiErr := apierrors.NewNotFound(schema.GroupResource{Resource: "kustomizations"}, "ks")
-	flux.On("Suspend", *res).Return((*kube.Resource)(nil), apiErr)
+	flux.On("Suspend", mock.Anything, *res).Return((*kube.Resource)(nil), apiErr)
 
 	uc := NewSuspendUseCase(flux, store)
-	_, err := uc.Execute(SuspendUseCaseInput{UID: "ks-uid"})
+	_, err := uc.Execute(context.Background(), SuspendUseCaseInput{UID: "ks-uid"})
 
 	assert.ErrorIs(t, err, apiErr)
 }

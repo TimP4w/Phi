@@ -39,9 +39,20 @@ func (_m *RealtimeService) EXPECT() *RealtimeService_Expecter {
 }
 
 // AddConnectionListener provides a mock function for the type RealtimeService
-func (_mock *RealtimeService) AddConnectionListener(listener realtime.Listener) {
-	_mock.Called(listener)
-	return
+func (_mock *RealtimeService) AddConnectionListener(listener realtime.Listener) bool {
+	ret := _mock.Called(listener)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AddConnectionListener")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func(realtime.Listener) bool); ok {
+		r0 = returnFunc(listener)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
 }
 
 // RealtimeService_AddConnectionListener_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddConnectionListener'
@@ -68,13 +79,13 @@ func (_c *RealtimeService_AddConnectionListener_Call) Run(run func(listener real
 	return _c
 }
 
-func (_c *RealtimeService_AddConnectionListener_Call) Return() *RealtimeService_AddConnectionListener_Call {
-	_c.Call.Return()
+func (_c *RealtimeService_AddConnectionListener_Call) Return(b bool) *RealtimeService_AddConnectionListener_Call {
+	_c.Call.Return(b)
 	return _c
 }
 
-func (_c *RealtimeService_AddConnectionListener_Call) RunAndReturn(run func(listener realtime.Listener)) *RealtimeService_AddConnectionListener_Call {
-	_c.Run(run)
+func (_c *RealtimeService_AddConnectionListener_Call) RunAndReturn(run func(listener realtime.Listener) bool) *RealtimeService_AddConnectionListener_Call {
+	_c.Call.Return(run)
 	return _c
 }
 

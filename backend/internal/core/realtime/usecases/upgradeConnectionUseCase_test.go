@@ -1,6 +1,7 @@
 package realtimeusecases
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ func newUseCase(t *testing.T, store kube.KubeStore) (*mocks.RealtimeService, sha
 	var captured realtime.Listener
 	rt.On("AddConnectionListener", mock.Anything).Run(func(args mock.Arguments) {
 		captured = args.Get(0).(realtime.Listener)
-	}).Return()
+	}).Return(true)
 
 	uc := NewUpgradeConnectionUseCase(UpgradeConnectionUseCaseParams{
 		RealtimeService: rt,
@@ -38,7 +39,7 @@ func TestExecute_UpgradeSuccess(t *testing.T) {
 	rt, uc, _ := newUseCase(t, kube.NewKubeStoreImpl())
 	rt.On("Upgrade", mock.Anything, mock.Anything).Return("client-1", nil)
 
-	ok, err := uc.Execute(UpgradeConnectionInput{
+	ok, err := uc.Execute(context.Background(), UpgradeConnectionInput{
 		W: httptest.NewRecorder(),
 		R: httptest.NewRequest(http.MethodGet, "/ws", nil),
 	})
@@ -51,7 +52,7 @@ func TestExecute_UpgradeFailure(t *testing.T) {
 	rt, uc, _ := newUseCase(t, kube.NewKubeStoreImpl())
 	rt.On("Upgrade", mock.Anything, mock.Anything).Return("", errors.New("handshake failed"))
 
-	ok, err := uc.Execute(UpgradeConnectionInput{
+	ok, err := uc.Execute(context.Background(), UpgradeConnectionInput{
 		W: httptest.NewRecorder(),
 		R: httptest.NewRequest(http.MethodGet, "/ws", nil),
 	})

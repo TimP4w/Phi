@@ -1,6 +1,7 @@
 package kubernetesusecases
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -75,7 +76,7 @@ var trivyItemsKey = map[string]string{
 	"exposedSecret":  "secrets",
 }
 
-func (uc *GetTrivyFindingsUseCase) Execute(in GetTrivyFindingsInput) (TrivyFindings, error) {
+func (uc *GetTrivyFindingsUseCase) Execute(ctx context.Context, in GetTrivyFindingsInput) (TrivyFindings, error) {
 	logger := uc.logger.WithField(string(logging.ResourceUID), in.ResourceUid)
 
 	resource := uc.kubeStore.GetResourceByUID(in.ResourceUid)
@@ -94,7 +95,11 @@ func (uc *GetTrivyFindingsUseCase) Execute(in GetTrivyFindingsInput) (TrivyFindi
 	}
 
 	// Bound concurrent live fetches so a burst of opens cannot flood the backend.
-	uc.sem <- struct{}{}
+	select {
+	case uc.sem <- struct{}{}:
+	case <-ctx.Done():
+		return TrivyFindings{}, ctx.Err()
+	}
 	defer func() { <-uc.sem }()
 
 	// Another request may have populated the cache while we waited on the
@@ -103,7 +108,7 @@ func (uc *GetTrivyFindingsUseCase) Execute(in GetTrivyFindingsInput) (TrivyFindi
 		return cached, nil
 	}
 
-	findings, err := uc.fetchFindings(*resource, logger)
+	findings, err := uc.fetchFindings(ctx, *resource, logger)
 	if err != nil {
 		return TrivyFindings{}, err
 	}
@@ -132,8 +137,8 @@ func (uc *GetTrivyFindingsUseCase) cachedFindings(uid string, meta kubernetes.Tr
 	return entry.findings, true
 }
 
-func (uc *GetTrivyFindingsUseCase) fetchFindings(resource kubernetes.Resource, logger *logging.PhiLogger) (TrivyFindings, error) {
-	yamlData, err := uc.kubeService.GetResourceYAML(resource)
+func (uc *GetTrivyFindingsUseCase) fetchFindings(ctx context.Context, resource kubernetes.Resource, logger *logging.PhiLogger) (TrivyFindings, error) {
+	yamlData, err := uc.kubeService.GetResourceYAML(ctx, resource)
 	if err != nil {
 		return TrivyFindings{}, err
 	}

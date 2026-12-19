@@ -1,29 +1,5 @@
 basePath: /
 definitions:
-  kubernetes.Condition:
-    properties:
-      lastTransitionTime:
-        type: string
-      message:
-        type: string
-      reason:
-        type: string
-      status:
-        type: string
-      type:
-        type: string
-    type: object
-  kubernetes.DeploymentMetadata:
-    properties:
-      availableReplicas:
-        type: integer
-      readyReplicas:
-        type: integer
-      replicas:
-        type: integer
-      updatedReplicas:
-        type: integer
-    type: object
   kubernetes.Event:
     properties:
       count:
@@ -51,187 +27,39 @@ definitions:
       uid:
         type: string
     type: object
-  kubernetes.FluxMetadata:
+  kubernetes.TrivyMetadata:
     properties:
-      isReconciling:
-        type: boolean
-      isSuspended:
-        type: boolean
-      lastHandledReconcileAt:
+      critical:
+        type: integer
+      high:
+        type: integer
+      low:
+        type: integer
+      medium:
+        type: integer
+      reportType:
         type: string
+      targetKind:
+        type: string
+      targetName:
+        type: string
+      targetNamespace:
+        type: string
+      unknown:
+        type: integer
     type: object
-  kubernetes.GitRepositoryMetadata:
+  kubernetesusecases.TrivyFindings:
     properties:
-      branch:
-        type: string
-      commit:
-        type: string
-      name:
-        type: string
-      semver:
-        type: string
-      tag:
-        type: string
-      url:
-        type: string
-    type: object
-  kubernetes.HelmReleaseMetadata:
-    properties:
-      chartName:
-        type: string
-      chartVersion:
-        type: string
-      isReconciling:
-        type: boolean
-      isSuspended:
-        type: boolean
-      sourceRef:
-        $ref: '#/definitions/kubernetes.SourceRef'
-    type: object
-  kubernetes.KustomizationMetadata:
-    properties:
-      isReconciling:
-        type: boolean
-      isSuspended:
-        type: boolean
-      lastAppliedRevision:
-        type: string
-      lastAttemptedRevision:
-        type: string
-      lastHandledReconcileAt:
-        type: string
-      path:
-        type: string
-      sourceRef:
-        $ref: '#/definitions/kubernetes.SourceRef'
-    type: object
-  kubernetes.OCIRepositoryMetadata:
-    properties:
-      digest:
-        type: string
-      semver:
-        type: string
-      semverFilter:
-        type: string
-      tag:
-        type: string
-      url:
-        type: string
-    type: object
-  kubernetes.PVCMetadata:
-    properties:
-      accessModes:
+      items:
         items:
-          type: string
+          additionalProperties: {}
+          type: object
         type: array
-      capacity:
-        additionalProperties:
-          type: string
-        type: object
-      phase:
+      reportType:
         type: string
-      storageClass:
-        type: string
-      volumeMode:
-        type: string
-      volumeName:
-        type: string
+      target:
+        $ref: '#/definitions/kubernetes.TrivyMetadata'
     type: object
-  kubernetes.PodMetadata:
-    properties:
-      image:
-        type: string
-      phase:
-        type: string
-    type: object
-  kubernetes.Resource:
-    properties:
-      children:
-        items:
-          $ref: '#/definitions/kubernetes.Resource'
-        type: array
-      conditions:
-        items:
-          $ref: '#/definitions/kubernetes.Condition'
-        type: array
-      createdAt:
-        type: string
-      deletedAt:
-        type: string
-      deploymentMetadata:
-        $ref: '#/definitions/kubernetes.DeploymentMetadata'
-      events:
-        items:
-          $ref: '#/definitions/kubernetes.Event'
-        type: array
-      fluxMetadata:
-        $ref: '#/definitions/kubernetes.FluxMetadata'
-      gitRepositoryMetadata:
-        $ref: '#/definitions/kubernetes.GitRepositoryMetadata'
-      group:
-        type: string
-      helmReleaseMetadata:
-        $ref: '#/definitions/kubernetes.HelmReleaseMetadata'
-      isFluxManaged:
-        type: boolean
-      kind:
-        type: string
-      kustomizationMetadata:
-        $ref: '#/definitions/kubernetes.KustomizationMetadata'
-      labels:
-        additionalProperties:
-          type: string
-        type: object
-      name:
-        type: string
-      namespace:
-        type: string
-      ociRepositoryMetadata:
-        $ref: '#/definitions/kubernetes.OCIRepositoryMetadata'
-      parentIDs:
-        items:
-          type: string
-        type: array
-      parentRefs:
-        items:
-          type: string
-        type: array
-      podMetadata:
-        $ref: '#/definitions/kubernetes.PodMetadata'
-      pvcMetadata:
-        $ref: '#/definitions/kubernetes.PVCMetadata'
-      resource:
-        type: string
-      status:
-        $ref: '#/definitions/kubernetes.Status'
-      uid:
-        type: string
-      version:
-        type: string
-    type: object
-  kubernetes.SourceRef:
-    properties:
-      kind:
-        type: string
-      name:
-        type: string
-      namespace:
-        type: string
-    type: object
-  kubernetes.Status:
-    enum:
-    - unknown
-    - success
-    - failed
-    - pending
-    - warning
-    type: string
-    x-enum-varnames:
-    - StatusUnknown
-    - StatusSuccess
-    - StatusFailed
-    - StatusPending
-    - StatusWarning
 host: localhost:8080
 info:
   contact: {}
@@ -250,7 +78,13 @@ paths:
             items:
               $ref: '#/definitions/kubernetes.Event'
             type: array
+        "500":
+          description: Internal server error
+          schema:
+            type: string
       summary: Get events
+      tags:
+      - events
   /api/resource/{id}/describe:
     get:
       parameters:
@@ -266,7 +100,21 @@ paths:
           description: OK
           schema:
             type: string
+        "400":
+          description: UID is required
+          schema:
+            type: string
+        "404":
+          description: Resource not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
       summary: Get describe YAML of a resource
+      tags:
+      - resources
   /api/resource/{id}/reconcile:
     patch:
       parameters:
@@ -282,7 +130,21 @@ paths:
           description: OK
           schema:
             type: string
+        "400":
+          description: UID is required
+          schema:
+            type: string
+        "404":
+          description: Resource not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
       summary: Start the reconciliation of a resource that supports it
+      tags:
+      - resources
   /api/resource/{id}/resume:
     patch:
       parameters:
@@ -298,7 +160,21 @@ paths:
           description: OK
           schema:
             type: string
+        "400":
+          description: UID is required
+          schema:
+            type: string
+        "404":
+          description: Resource not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
       summary: Resume the reconciliation of a resource that supports it
+      tags:
+      - resources
   /api/resource/{id}/suspend:
     patch:
       parameters:
@@ -314,17 +190,51 @@ paths:
           description: OK
           schema:
             type: string
+        "400":
+          description: UID is required
+          schema:
+            type: string
+        "404":
+          description: Resource not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
       summary: Suspend the reconciliation of a resource that supports it
-  /api/tree:
+      tags:
+      - resources
+  /api/trivy/findings/{id}:
     get:
+      parameters:
+      - description: Report UID
+        in: path
+        name: id
+        required: true
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/kubernetes.Resource'
-      summary: Get tree
+            $ref: '#/definitions/kubernetesusecases.TrivyFindings'
+        "400":
+          description: UID is required
+          schema:
+            type: string
+        "404":
+          description: Report not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Get the parsed findings of a Trivy report
+      tags:
+      - trivy
 schemes:
 - http
 swagger: "2.0"

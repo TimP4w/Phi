@@ -5,6 +5,8 @@
 package mocks
 
 import (
+	"context"
+
 	mock "github.com/stretchr/testify/mock"
 	"github.com/timp4w/phi/internal/core/kubernetes"
 )
@@ -37,8 +39,8 @@ func (_m *FluxService) EXPECT() *FluxService_Expecter {
 }
 
 // Reconcile provides a mock function for the type FluxService
-func (_mock *FluxService) Reconcile(el kubernetes.Resource) (*kubernetes.Resource, error) {
-	ret := _mock.Called(el)
+func (_mock *FluxService) Reconcile(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error) {
+	ret := _mock.Called(ctx, el)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Reconcile")
@@ -46,18 +48,18 @@ func (_mock *FluxService) Reconcile(el kubernetes.Resource) (*kubernetes.Resourc
 
 	var r0 *kubernetes.Resource
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) (*kubernetes.Resource, error)); ok {
-		return returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) (*kubernetes.Resource, error)); ok {
+		return returnFunc(ctx, el)
 	}
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) *kubernetes.Resource); ok {
-		r0 = returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) *kubernetes.Resource); ok {
+		r0 = returnFunc(ctx, el)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*kubernetes.Resource)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(kubernetes.Resource) error); ok {
-		r1 = returnFunc(el)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kubernetes.Resource) error); ok {
+		r1 = returnFunc(ctx, el)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -70,19 +72,25 @@ type FluxService_Reconcile_Call struct {
 }
 
 // Reconcile is a helper method to define mock.On call
+//   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Reconcile(el interface{}) *FluxService_Reconcile_Call {
-	return &FluxService_Reconcile_Call{Call: _e.mock.On("Reconcile", el)}
+func (_e *FluxService_Expecter) Reconcile(ctx interface{}, el interface{}) *FluxService_Reconcile_Call {
+	return &FluxService_Reconcile_Call{Call: _e.mock.On("Reconcile", ctx, el)}
 }
 
-func (_c *FluxService_Reconcile_Call) Run(run func(el kubernetes.Resource)) *FluxService_Reconcile_Call {
+func (_c *FluxService_Reconcile_Call) Run(run func(ctx context.Context, el kubernetes.Resource)) *FluxService_Reconcile_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.Resource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.Resource)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 kubernetes.Resource
+		if args[1] != nil {
+			arg1 = args[1].(kubernetes.Resource)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -93,14 +101,14 @@ func (_c *FluxService_Reconcile_Call) Return(resource *kubernetes.Resource, err 
 	return _c
 }
 
-func (_c *FluxService_Reconcile_Call) RunAndReturn(run func(el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Reconcile_Call {
+func (_c *FluxService_Reconcile_Call) RunAndReturn(run func(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Reconcile_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Resume provides a mock function for the type FluxService
-func (_mock *FluxService) Resume(el kubernetes.Resource) (*kubernetes.Resource, error) {
-	ret := _mock.Called(el)
+func (_mock *FluxService) Resume(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error) {
+	ret := _mock.Called(ctx, el)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Resume")
@@ -108,18 +116,18 @@ func (_mock *FluxService) Resume(el kubernetes.Resource) (*kubernetes.Resource, 
 
 	var r0 *kubernetes.Resource
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) (*kubernetes.Resource, error)); ok {
-		return returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) (*kubernetes.Resource, error)); ok {
+		return returnFunc(ctx, el)
 	}
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) *kubernetes.Resource); ok {
-		r0 = returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) *kubernetes.Resource); ok {
+		r0 = returnFunc(ctx, el)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*kubernetes.Resource)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(kubernetes.Resource) error); ok {
-		r1 = returnFunc(el)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kubernetes.Resource) error); ok {
+		r1 = returnFunc(ctx, el)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -132,19 +140,25 @@ type FluxService_Resume_Call struct {
 }
 
 // Resume is a helper method to define mock.On call
+//   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Resume(el interface{}) *FluxService_Resume_Call {
-	return &FluxService_Resume_Call{Call: _e.mock.On("Resume", el)}
+func (_e *FluxService_Expecter) Resume(ctx interface{}, el interface{}) *FluxService_Resume_Call {
+	return &FluxService_Resume_Call{Call: _e.mock.On("Resume", ctx, el)}
 }
 
-func (_c *FluxService_Resume_Call) Run(run func(el kubernetes.Resource)) *FluxService_Resume_Call {
+func (_c *FluxService_Resume_Call) Run(run func(ctx context.Context, el kubernetes.Resource)) *FluxService_Resume_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.Resource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.Resource)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 kubernetes.Resource
+		if args[1] != nil {
+			arg1 = args[1].(kubernetes.Resource)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -155,14 +169,14 @@ func (_c *FluxService_Resume_Call) Return(resource *kubernetes.Resource, err err
 	return _c
 }
 
-func (_c *FluxService_Resume_Call) RunAndReturn(run func(el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Resume_Call {
+func (_c *FluxService_Resume_Call) RunAndReturn(run func(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Resume_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Suspend provides a mock function for the type FluxService
-func (_mock *FluxService) Suspend(el kubernetes.Resource) (*kubernetes.Resource, error) {
-	ret := _mock.Called(el)
+func (_mock *FluxService) Suspend(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error) {
+	ret := _mock.Called(ctx, el)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Suspend")
@@ -170,18 +184,18 @@ func (_mock *FluxService) Suspend(el kubernetes.Resource) (*kubernetes.Resource,
 
 	var r0 *kubernetes.Resource
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) (*kubernetes.Resource, error)); ok {
-		return returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) (*kubernetes.Resource, error)); ok {
+		return returnFunc(ctx, el)
 	}
-	if returnFunc, ok := ret.Get(0).(func(kubernetes.Resource) *kubernetes.Resource); ok {
-		r0 = returnFunc(el)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kubernetes.Resource) *kubernetes.Resource); ok {
+		r0 = returnFunc(ctx, el)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*kubernetes.Resource)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(kubernetes.Resource) error); ok {
-		r1 = returnFunc(el)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kubernetes.Resource) error); ok {
+		r1 = returnFunc(ctx, el)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -194,19 +208,25 @@ type FluxService_Suspend_Call struct {
 }
 
 // Suspend is a helper method to define mock.On call
+//   - ctx context.Context
 //   - el kubernetes.Resource
-func (_e *FluxService_Expecter) Suspend(el interface{}) *FluxService_Suspend_Call {
-	return &FluxService_Suspend_Call{Call: _e.mock.On("Suspend", el)}
+func (_e *FluxService_Expecter) Suspend(ctx interface{}, el interface{}) *FluxService_Suspend_Call {
+	return &FluxService_Suspend_Call{Call: _e.mock.On("Suspend", ctx, el)}
 }
 
-func (_c *FluxService_Suspend_Call) Run(run func(el kubernetes.Resource)) *FluxService_Suspend_Call {
+func (_c *FluxService_Suspend_Call) Run(run func(ctx context.Context, el kubernetes.Resource)) *FluxService_Suspend_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 kubernetes.Resource
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(kubernetes.Resource)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 kubernetes.Resource
+		if args[1] != nil {
+			arg1 = args[1].(kubernetes.Resource)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -217,7 +237,7 @@ func (_c *FluxService_Suspend_Call) Return(resource *kubernetes.Resource, err er
 	return _c
 }
 
-func (_c *FluxService_Suspend_Call) RunAndReturn(run func(el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Suspend_Call {
+func (_c *FluxService_Suspend_Call) RunAndReturn(run func(ctx context.Context, el kubernetes.Resource) (*kubernetes.Resource, error)) *FluxService_Suspend_Call {
 	_c.Call.Return(run)
 	return _c
 }
